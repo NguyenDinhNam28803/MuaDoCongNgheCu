@@ -28,6 +28,16 @@ async function nextFromReferer(): Promise<string | undefined> {
   }
 }
 
+/**
+ * IP người gửi từ proxy phía trước (Vercel/Cloudflare đặt X-Forwarded-For). Khi tự host không có proxy tin cậy,
+ * header này giả mạo được — khóa theo SĐT trên mọi IP (LOGIN_MAX_FAILURES_ANY_IP) vẫn chặn dò mật khẩu.
+ */
+async function clientIp(): Promise<string | null> {
+  const h = await headers();
+  const ip = h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip")?.trim();
+  return ip ? ip.slice(0, 64) : null;
+}
+
 const INVALID ="Số điện thoại hoặc mật khẩu không đúng";
 const LOCKED = "Đăng nhập sai quá nhiều lần, thử lại sau 15 phút";
 
@@ -39,7 +49,7 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
   });
   if (!parsed.success) return { error: INVALID };
 
-  const result = await authenticate(prisma, parsed.data.phone, parsed.data.password);
+  const result = await authenticate(prisma, parsed.data.phone, parsed.data.password, new Date(), await clientIp());
   if (!result.ok) return { error: result.reason === "locked" ? LOCKED : INVALID };
 
   const { token, expiresAt } = await createSession(prisma, result.user.id);

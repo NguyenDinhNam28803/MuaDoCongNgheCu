@@ -121,10 +121,13 @@ model Session {
 model LoginAttempt {
   id        String   @id @default(cuid())
   phone     String
+  /// IP người gửi (null nếu không xác định); khóa theo cặp (SĐT, IP) để người ngoài không khóa được chủ shop
+  ip        String?
   success   Boolean
   createdAt DateTime @default(now())
 
   @@index([phone, createdAt])
+  @@index([phone, ip, createdAt])
 }
 
 // ───────────── Catalog ─────────────
