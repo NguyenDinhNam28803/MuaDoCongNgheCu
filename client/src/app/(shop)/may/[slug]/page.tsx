@@ -11,6 +11,7 @@ import { siteUrl } from "@/lib/site-url";
 import { deviceDetail, shopInfo, similarDevices } from "@/lib/shop-data";
 import { GRADE_CRITERIA } from "@/server/inspection/templates";
 import { parseDeviceParam, type PublicDeviceDetail } from "@/server/shop/queries";
+import { serializeJsonLd } from "@/lib/json-ld";
 
 const dateFmt = new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium", timeZone: "Asia/Ho_Chi_Minh" });
 
@@ -91,7 +92,7 @@ async function DeviceView({ params }: { params: PageProps<"/may/[slug]">["params
 
   return (
     <div className="flex flex-col gap-10 pb-24 lg:pb-0">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd(d, shop.name)) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd(d, shop.name)) }} />
 
       <article className="flex flex-col gap-8 lg:grid lg:grid-cols-2 lg:items-start">
         <section aria-label="Ảnh thật của máy" className="flex flex-col gap-2">
