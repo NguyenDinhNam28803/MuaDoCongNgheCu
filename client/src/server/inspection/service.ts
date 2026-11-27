@@ -34,6 +34,10 @@ export type InspectionDeps = {
 };
 
 const RESULTS = new Set(["ok", "issue", "na"]);
+export const MAX_NOTES = 1000;
+export const MAX_ITEM_NOTE = 300;
+export const MAX_REPLACED_PARTS = 20;
+export const MAX_SHORT_TEXT = 100;
 const fail = (m: string): never => {
   throw new InspectionRuleError(m);
 };
@@ -54,6 +58,29 @@ async function loadDevice(db: Db, deviceId: string) {
 async function assertPhotosUploaded(keys: string[], exists: NonNullable<InspectionDeps["objectExists"]>) {
   const results = await Promise.all([...new Set(keys)].map((k) => exists("device", k)));
   if (results.some((ok) => !ok)) fail("Có ảnh chưa tải lên xong, vui lòng chụp lại");
+}
+
+/**
+ * Ảnh trong hộ chiếu phải là ảnh chụp cho chính máy này. Key ảnh máy công khai trên website, nên nếu chỉ kiểm tra
+ * "ảnh có tồn tại" thì có thể lấy ảnh đẹp của máy khác gắn vào — đúng loại gian lận hộ chiếu cần chống.
+ */
+async function assertPhotosNotFromOtherDevice(db: Db, deviceId: string, keys: string[]) {
+  if (keys.length === 0) return;
+  const used = await db.inspectionReport.findFirst({
+    where: { deviceId: { not: deviceId }, photoKeys: { hasSome: keys } },
+    select: { id: true },
+  });
+  if (used) fail("Có ảnh thuộc báo cáo của máy khác, vui lòng chụp ảnh của máy này");
+}
+
+function checkLengths(input: InspectionInput) {
+  if ((input.notes?.length ?? 0) > MAX_NOTES) fail(`Ghi chú tối đa ${MAX_NOTES} ký tự`);
+  if ((input.regionCode?.length ?? 0) > MAX_SHORT_TEXT) fail("Mã vùng không hợp lệ");
+  if (input.replacedParts.length > MAX_REPLACED_PARTS) fail(`Tối đa ${MAX_REPLACED_PARTS} linh kiện đã thay`);
+  if (input.replacedParts.some((p) => p.length > MAX_SHORT_TEXT)) fail(`Tên linh kiện tối đa ${MAX_SHORT_TEXT} ký tự`);
+  if (input.checklist.some((c) => (c.note?.length ?? 0) > MAX_ITEM_NOTE)) {
+    fail(`Ghi chú từng mục tối đa ${MAX_ITEM_NOTE} ký tự`);
+  }
 }
 
 /** INTAKE / RETURNED → INSPECTING. */
@@ -104,9 +131,11 @@ export async function submitInspection(
   }
   if (photoKeys.some((k) => !isKeyOfKind(k, "device"))) fail("Ảnh không hợp lệ");
   checkBattery(input.batteryPct);
+  checkLengths(input);
   const checklist = normalizeChecklist(device.variant.product.category, input.checklist);
 
   await assertPhotosUploaded(photoKeys, deps.objectExists ?? s3ObjectExists);
+  await assertPhotosNotFromOtherDevice(db, deviceId, photoKeys);
 
   const to: DeviceStatus =
     input.decision === "LIST" ? "LISTED" : input.decision === "REFURBISH" ? "REFURBISHING" : "REJECTED";

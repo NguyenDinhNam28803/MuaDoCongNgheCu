@@ -118,6 +118,28 @@ describe("submitInspection", () => {
     );
   });
 
+  it("rejects photos already used in another device's report (borrowed passport photos)", async () => {
+    const a = await device();
+    await submitInspection(db, staff, a.id, input(), deps);
+    const b = await db.device.create({ data: { variantId, imei: "356938035643809", condition: "USED", costPrice: 1n, status: "INSPECTING" } });
+    await expect(submitInspection(db, staff, b.id, input({ photoKeys: [photo(9), photo(8), photo(7), PHOTOS[0]] }), deps)).rejects.toThrow(
+      err("Có ảnh thuộc báo cáo của máy khác, vui lòng chụp ảnh của máy này"),
+    );
+    // Ảnh mới của chính máy B thì được.
+    const r = await submitInspection(db, staff, b.id, input({ photoKeys: [5, 6, 7, 8].map(photo) }), deps);
+    expect(r.status).toBe("LISTED");
+  });
+
+  it("caps free-text lengths", async () => {
+    const d = await device();
+    await expect(submitInspection(db, staff, d.id, input({ notes: "x".repeat(1001) }), deps)).rejects.toThrow(
+      err("Ghi chú tối đa 1000 ký tự"),
+    );
+    await expect(
+      submitInspection(db, staff, d.id, input({ replacedParts: Array.from({ length: 21 }, (_, i) => `P${i}`) }), deps),
+    ).rejects.toThrow(err("Tối đa 20 linh kiện đã thay"));
+  });
+
   it("new devices need 1–6 photos and no grade", async () => {
     const d = await device("INSPECTING", "NEW");
     const r = await submitInspection(db, staff, d.id, input({ photoKeys: [photo(1)], grade: null, batteryPct: 100 }), deps);

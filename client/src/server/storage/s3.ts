@@ -49,15 +49,18 @@ export async function createUploadUrl(
   if (!(ALLOWED_IMAGE_TYPES as readonly string[]).includes(contentType)) {
     throw new StorageError("Định dạng ảnh không hỗ trợ");
   }
-  if (!Number.isFinite(size) || size <= 0) throw new StorageError("Ảnh không hợp lệ");
+  if (!Number.isSafeInteger(size) || size <= 0) throw new StorageError("Ảnh không hợp lệ");
   if (size > MAX_UPLOAD_BYTES) throw new StorageError("Ảnh quá lớn");
 
   const { client, cfg } = storage();
   const key = buildPhotoKey(kind, now);
+  // Ký cả Content-Length và Content-Type: kho ảnh từ chối nếu file thật lệch kích thước đã khai (giới hạn
+  // MAX_UPLOAD_BYTES có hiệu lực thật, không chỉ tin con số client gửi), hoặc đổi kiểu (vd. text/html vào
+  // bucket công khai). Mặc định SDK chỉ ký content-length, không ký content-type.
   const url = await getSignedUrl(
     client,
-    new PutObjectCommand({ Bucket: bucketFor(kind, cfg), Key: key, ContentType: contentType }),
-    { expiresIn: URL_TTL_SECONDS },
+    new PutObjectCommand({ Bucket: bucketFor(kind, cfg), Key: key, ContentType: contentType, ContentLength: size }),
+    { expiresIn: URL_TTL_SECONDS, signableHeaders: new Set(["content-type", "content-length"]) },
   );
   return { key, url };
 }
