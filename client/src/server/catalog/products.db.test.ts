@@ -59,6 +59,13 @@ describe("createProduct", () => {
     expect(variantId).toBeTruthy();
   });
 
+  it("concurrent creates with the same name all succeed with distinct slugs and SKUs", async () => {
+    const results = await Promise.all([makeIphone(), makeIphone(), makeIphone()]);
+    const rows = await db.product.findMany({ where: { id: { in: results.map((r) => r.productId) } }, include: { variants: true } });
+    expect(new Set(rows.map((r) => r.slug)).size).toBe(3);
+    expect(new Set(rows.flatMap((r) => r.variants.map((v) => v.sku))).size).toBe(3);
+  });
+
   it("rejects an empty name", async () => {
     await expect(
       createProduct(db, { name: "  ", brand: "Apple", category: "PHONE", firstVariant: phoneVariant() }),
@@ -73,6 +80,18 @@ describe("updateProduct", () => {
     const p = await getProduct(db, productId);
     expect(p?.name).toBe("iPhone 15 Pro Max (VN/A)");
     expect(p?.slug).toBe("iphone-15-pro-max");
+  });
+});
+
+describe("unknown ids", () => {
+  it("are rule errors, not 500s", async () => {
+    const msg = new CatalogRuleError("Không tìm thấy sản phẩm, vui lòng tải lại trang");
+    await expect(updateProduct(db, "khong-co", { name: "X", brand: "Y", category: "PHONE" })).rejects.toThrow(msg);
+    await expect(addVariant(db, "khong-co", phoneVariant())).rejects.toThrow(msg);
+    await expect(updateVariant(db, "khong-co", phoneVariant())).rejects.toThrow(msg);
+    await expect(deleteVariant(db, "khong-co")).rejects.toThrow(msg);
+    await expect(setArchived(db, { productId: "khong-co" }, true)).rejects.toThrow(msg);
+    await expect(setArchived(db, { variantId: "khong-co" }, true)).rejects.toThrow(msg);
   });
 });
 

@@ -26,6 +26,13 @@ describe("adjustAccessoryStock", () => {
     expect(await adjustAccessoryStock(db, id, -8)).toEqual({ stockQty: 0 });
   });
 
+  it("refuses adjustments beyond the per-operation cap (no INT overflow → 500)", async () => {
+    const id = await accessory(0);
+    await expect(adjustAccessoryStock(db, id, 3_000_000_000)).rejects.toThrow(CatalogRuleError);
+    await expect(adjustAccessoryStock(db, id, -100_001)).rejects.toThrow(CatalogRuleError);
+    expect((await db.productVariant.findUniqueOrThrow({ where: { id } })).stockQty).toBe(0);
+  });
+
   it("refuses to go negative and keeps the stock", async () => {
     const id = await accessory(2);
     await expect(adjustAccessoryStock(db, id, -3)).rejects.toThrow(new CatalogRuleError("Không đủ hàng trong kho"));

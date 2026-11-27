@@ -3,6 +3,7 @@ import type { z } from "zod";
 import type { ProductCategory } from "@/generated/prisma/enums";
 import { slugify } from "@/lib/slug";
 import type { Db } from "../db";
+import { isForeignKeyViolation, isNotFound, retryOnUniqueViolation } from "../db-errors";
 import { CatalogRuleError } from "./errors";
 import {
   productInputSchema,
@@ -28,6 +29,18 @@ function parse<S extends z.ZodType>(schema: S, input: unknown): z.output<S> {
   return r.data;
 }
 
+/** Lỗi DB dự đoán được → lỗi nghiệp vụ (hiện trên form) thay vì 500. */
+async function mapDbErrors<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    if (isNotFound(e)) throw new CatalogRuleError("Không tìm thấy sản phẩm, vui lòng tải lại trang");
+    // Khóa ngoại là chốt cuối: máy/đơn vừa gắn vào biến thể ngay sau bước kiểm tra.
+    if (isForeignKeyViolation(e)) throw new CatalogRuleError("Biến thể đã có máy hoặc đơn hàng, chỉ có thể ẩn");
+    throw e;
+  }
+}
+
 async function uniqueValue(base: string, exists: (candidate: string) => Promise<boolean>): Promise<string> {
   if (!(await exists(base))) return base;
   for (let n = 2; ; n++) {
@@ -50,12 +63,15 @@ export async function createProduct(
 ): Promise<{ productId: string }> {
   const product = parse(productInputSchema, input);
   const variant = parse(variantInputSchema, input.firstVariant);
-  const slug = await uniqueValue(slugify(product.name) || "san-pham", async (s) => !!(await db.product.findUnique({ where: { slug: s } })));
-  const sku = await uniqueSku(db, product.name, variant);
-
-  const created = await db.product.create({
-    data: { ...product, slug, variants: { create: { ...variant, sku } } },
-    select: { id: true },
+  // Slug/SKU tự sinh theo kiểu "kiểm tra rồi tạo": hai người tạo cùng tên một lúc có thể chọn trùng giá trị,
+  // ràng buộc unique chặn lần sau → sinh lại và thử tiếp.
+  const created = await retryOnUniqueViolation(async () => {
+    const slug = await uniqueValue(slugify(product.name) || "san-pham", async (s) => !!(await db.product.findUnique({ where: { slug: s } })));
+    const sku = await uniqueSku(db, product.name, variant);
+    return db.product.create({
+      data: { ...product, slug, variants: { create: { ...variant, sku } } },
+      select: { id: true },
+    });
   });
   return { productId: created.id };
 }
@@ -63,39 +79,47 @@ export async function createProduct(
 /** Slug giữ nguyên khi đổi tên để link cũ không gãy. */
 export async function updateProduct(db: Db, productId: string, input: ProductInput): Promise<void> {
   const data = parse(productInputSchema, input);
-  await db.product.update({ where: { id: productId }, data });
+  await mapDbErrors(() => db.product.update({ where: { id: productId }, data }));
 }
 
 export async function addVariant(db: Db, productId: string, input: VariantInput): Promise<{ variantId: string }> {
   const variant = parse(variantInputSchema, input);
-  const product = await db.product.findUniqueOrThrow({ where: { id: productId }, select: { name: true } });
-  const sku = await uniqueSku(db, product.name, variant);
-  const created = await db.productVariant.create({ data: { ...variant, sku, productId }, select: { id: true } });
-  return { variantId: created.id };
+  return mapDbErrors(async () => {
+    const product = await db.product.findUniqueOrThrow({ where: { id: productId }, select: { name: true } });
+    const created = await retryOnUniqueViolation(async () => {
+      const sku = await uniqueSku(db, product.name, variant);
+      return db.productVariant.create({ data: { ...variant, sku, productId }, select: { id: true } });
+    });
+    return { variantId: created.id };
+  });
 }
 
 /** SKU giữ nguyên khi sửa. */
 export async function updateVariant(db: Db, variantId: string, input: VariantInput): Promise<void> {
   const data = parse(variantInputSchema, input);
-  const current = await db.productVariant.findUniqueOrThrow({
-    where: { id: variantId },
-    select: { isSerialized: true, stockQty: true, _count: { select: { devices: true } } },
+  await mapDbErrors(async () => {
+    const current = await db.productVariant.findUniqueOrThrow({
+      where: { id: variantId },
+      select: { isSerialized: true, stockQty: true, _count: { select: { devices: true } } },
+    });
+    if (current.isSerialized !== data.isSerialized && (current._count.devices > 0 || current.stockQty > 0)) {
+      throw new CatalogRuleError("Không thể đổi loại quản lý khi đã có hàng");
+    }
+    await db.productVariant.update({ where: { id: variantId }, data });
   });
-  if (current.isSerialized !== data.isSerialized && (current._count.devices > 0 || current.stockQty > 0)) {
-    throw new CatalogRuleError("Không thể đổi loại quản lý khi đã có hàng");
-  }
-  await db.productVariant.update({ where: { id: variantId }, data });
 }
 
 export async function deleteVariant(db: Db, variantId: string): Promise<void> {
-  const v = await db.productVariant.findUniqueOrThrow({
-    where: { id: variantId },
-    select: { stockQty: true, _count: { select: { devices: true, orderItems: true } } },
+  await mapDbErrors(async () => {
+    const v = await db.productVariant.findUniqueOrThrow({
+      where: { id: variantId },
+      select: { stockQty: true, _count: { select: { devices: true, orderItems: true } } },
+    });
+    if (v._count.devices > 0 || v._count.orderItems > 0 || v.stockQty > 0) {
+      throw new CatalogRuleError("Biến thể đã có máy hoặc đơn hàng, chỉ có thể ẩn");
+    }
+    await db.productVariant.delete({ where: { id: variantId } });
   });
-  if (v._count.devices > 0 || v._count.orderItems > 0 || v.stockQty > 0) {
-    throw new CatalogRuleError("Biến thể đã có máy hoặc đơn hàng, chỉ có thể ẩn");
-  }
-  await db.productVariant.delete({ where: { id: variantId } });
 }
 
 export async function setArchived(
@@ -103,11 +127,13 @@ export async function setArchived(
   target: { productId: string } | { variantId: string },
   archived: boolean,
 ): Promise<void> {
-  if ("productId" in target) {
-    await db.product.update({ where: { id: target.productId }, data: { archived } });
-  } else {
-    await db.productVariant.update({ where: { id: target.variantId }, data: { archived } });
-  }
+  await mapDbErrors(async () => {
+    if ("productId" in target) {
+      await db.product.update({ where: { id: target.productId }, data: { archived } });
+    } else {
+      await db.productVariant.update({ where: { id: target.variantId }, data: { archived } });
+    }
+  });
 }
 
 export type ProductListItem = {
