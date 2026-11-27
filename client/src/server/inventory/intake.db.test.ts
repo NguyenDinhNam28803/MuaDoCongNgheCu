@@ -164,6 +164,42 @@ describe("intakeDevices — device rules", () => {
   });
 });
 
+describe("concurrent intakes (double-submit, two staff)", () => {
+  it("same new IMEI twice at once: one succeeds, the other is a rule error and nothing half-written", async () => {
+    const results = await Promise.allSettled([
+      intakeDevices(db, actor, tradeIn(), exists),
+      intakeDevices(db, actor, tradeIn(), exists),
+    ]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const rejected = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
+    expect(rejected.reason).toBeInstanceOf(IntakeRuleError);
+    expect(await db.device.count()).toBe(1);
+    expect(await db.acquisition.count()).toBe(1);
+  });
+
+  it("same sold device bought back twice at once: one succeeds, the other is a rule error", async () => {
+    await db.device.create({
+      data: { variantId, imei: IMEI, condition: "USED", costPrice: 6_000_000n, status: "SOLD", events: { create: [{ toStatus: "SOLD" }] } },
+    });
+    const results = await Promise.allSettled([
+      intakeDevices(db, actor, tradeIn(), exists),
+      intakeDevices(db, actor, tradeIn(), exists),
+    ]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const rejected = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
+    expect(rejected.reason).toBeInstanceOf(IntakeRuleError);
+    expect(await db.acquisition.count()).toBe(1);
+  });
+
+  it("caps devices per slip and text lengths", async () => {
+    const many = Array.from({ length: 51 }, () => ({ variantId, imei: IMEI, condition: "USED" as const, costPrice: 1n }));
+    await expect(intakeDevices(db, actor, tradeIn({ devices: many }), exists)).rejects.toThrow(err("Mỗi phiếu tối đa 50 máy"));
+    await expect(intakeDevices(db, actor, tradeIn({ note: "x".repeat(1001) }), exists)).rejects.toThrow(
+      err("Ghi chú tối đa 1000 ký tự"),
+    );
+  });
+});
+
 describe("buyback of a sold device", () => {
   it("reuses the device record, keeps history, resets inspection fields", async () => {
     const old = await db.device.create({

@@ -7,7 +7,7 @@ import { requirePermission, requireUser } from "@/lib/auth/dal";
 import { parseVndInput } from "@/lib/money";
 import { prisma } from "@/server/db";
 import { ForbiddenError } from "@/server/auth/permissions";
-import { DeviceConflictError } from "@/server/devices/errors";
+import { DeviceConflictError, InspectionGateError, InvalidTransitionError } from "@/server/devices/errors";
 import { InspectionRuleError } from "@/server/inspection/errors";
 import {
   finishRefurbish,
@@ -19,6 +19,8 @@ import {
 import { checklistFor, type ChecklistResultValue } from "@/server/inspection/templates";
 
 export type FormState = { error?: string; ok?: boolean };
+
+const GRADES: readonly Grade[] = ["A", "B", "C"];
 
 const text = (fd: FormData, key: string) => String(fd.get(key) ?? "").trim();
 
@@ -58,7 +60,14 @@ async function run(deviceId: string, fn: () => Promise<void>): Promise<FormState
   try {
     await fn();
   } catch (e) {
-    if (e instanceof InspectionRuleError || e instanceof ForbiddenError) return { error: e.message };
+    if (
+      e instanceof InspectionRuleError ||
+      e instanceof ForbiddenError ||
+      e instanceof InspectionGateError ||
+      e instanceof InvalidTransitionError
+    ) {
+      return { error: e.message };
+    }
     if (e instanceof DeviceConflictError) return { error: "Máy vừa được người khác cập nhật, vui lòng tải lại trang" };
     throw e;
   }
@@ -89,6 +98,7 @@ export async function submitInspectionAction(
       return { key: item.key, label: item.label, result, note: text(fd, `note-${item.key}`) || undefined };
     });
     const grade = text(fd, "grade");
+    if (grade && !GRADES.includes(grade as Grade)) throw new InspectionRuleError("Hạng máy không hợp lệ");
     await submitInspection(prisma, user, deviceId, {
       checklist,
       batteryPct: optionalInt(fd, "batteryPct"),

@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import type { AcquisitionType, Condition } from "@/generated/prisma/enums";
 import { parseVndInput } from "@/lib/money";
 import { parseIdentifier } from "@/lib/device-id";
@@ -76,6 +76,8 @@ export async function intakeAction(_prev: IntakeState, fd: FormData): Promise<In
       note: text(fd, "note"),
       devices,
     });
+    // Máy mua lại (SOLD → INTAKE) phải biến khỏi website ngay, không chờ cache hết hạn.
+    updateTag("devices");
     revalidatePath("/admin/kho");
     return { done: { acquisitionId: result.acquisitionId, count: result.deviceIds.length }, warnings: result.warnings };
   } catch (e) {
