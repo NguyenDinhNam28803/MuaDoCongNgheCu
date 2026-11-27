@@ -7,6 +7,7 @@ import { CONDITION_LABEL, STATUS_LABEL, shortId } from "@/lib/device-labels";
 import { formatVnd } from "@/lib/money";
 import { prisma } from "@/server/db";
 import { INVENTORY_TABS, PAGE_SIZE, countDevicesByTab, listDevices, type InventoryTab } from "@/server/inventory/queries";
+import { parsePageParam } from "@/lib/page-param";
 
 export const metadata: Metadata = { title: "Kho" };
 
@@ -27,7 +28,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/admin/
   const tabParam = one(sp.tab);
   const tab: InventoryTab = INVENTORY_TABS.includes(tabParam as InventoryTab) ? (tabParam as InventoryTab) : "listed";
   const q = one(sp.q) ?? "";
-  const page = Math.max(1, Number(one(sp.page)) || 1);
+  const page = parsePageParam(one(sp.page));
 
   const [{ items, total }, counts] = await Promise.all([
     listDevices(prisma, user, { tab, q, page }),

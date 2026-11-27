@@ -7,6 +7,7 @@ import { parseVndInput } from "@/lib/money";
 import { deviceList, type DeviceListParams } from "@/lib/shop-data";
 import { CATEGORY_LABEL } from "@/server/catalog/schemas";
 import { SHOP_PAGE_SIZE } from "@/server/shop/queries";
+import { parsePageParam } from "@/lib/page-param";
 
 export const metadata: Metadata = {
   title: "Tất cả máy đang bán",
@@ -35,7 +36,7 @@ function parseFilters(sp: SP): DeviceListParams & { minRaw: string; maxRaw: stri
     minPrice: min !== null ? min.toString() : undefined,
     maxPrice: max !== null ? max.toString() : undefined,
     sort: pick(one(sp.sort), ["newest", "price-asc", "price-desc"] as const),
-    page: Math.max(1, Number(one(sp.page)) || 1),
+    page: parsePageParam(one(sp.page)),
     minRaw,
     maxRaw,
   };
