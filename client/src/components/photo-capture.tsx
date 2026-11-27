@@ -1,6 +1,5 @@
 "use client";
 
-import imageCompression from "browser-image-compression";
 import { Camera, RotateCcw } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -35,12 +34,16 @@ export function PhotoCapture({
     setLastFile(file);
     setStatus({ state: "uploading" });
     try {
+      // Tải thư viện nén khi cần (không nằm trong bundle trang). Không dùng web worker: worker của thư viện
+      // tải code từ CDN jsdelivr lúc chạy (phụ thuộc bên thứ ba, CSP phải mở cho CDN). Nén ảnh ≤1600px trên
+      // luồng chính mất vài trăm ms, trong lúc đó giao diện đang hiện "đang tải ảnh".
+      const { default: imageCompression } = await import("browser-image-compression");
       const compressed = await imageCompression(file, {
         maxWidthOrHeight: 1600,
         fileType: "image/webp",
         initialQuality: 0.8,
         maxSizeMB: 0.5,
-        useWebWorker: true,
+        useWebWorker: false,
       });
       setPreview((old) => {
         if (old) URL.revokeObjectURL(old);
