@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { createUser, resetDb, testDb as db } from "../../../test/db";
+import { createUser, resetDb, testDb as db, TEST_OWNER } from "../../../test/db";
 import type { SessionUser } from "../auth/session";
 import { ForbiddenError } from "../auth/permissions";
 import { createProduct, getProduct } from "../catalog/products";
@@ -26,7 +26,7 @@ const asSession = (u: { id: string; name: string; phone: string; role: "OWNER" |
 beforeEach(async () => {
   owner = asSession(await createUser({ role: "OWNER", name: "Chủ" }));
   staff = asSession(await createUser({ role: "STAFF", name: "NV" }));
-  const p = await createProduct(db, {
+  const p = await createProduct(db, TEST_OWNER, {
     name: "iPhone 13",
     brand: "Apple",
     category: "PHONE",

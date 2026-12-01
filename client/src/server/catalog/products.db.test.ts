@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { resetDb, testDb as db } from "../../../test/db";
+import { resetDb, testDb as db, TEST_OWNER } from "../../../test/db";
+import { ForbiddenError } from "../auth/permissions";
 import { CatalogRuleError } from "./errors";
 import {
   addVariant,
@@ -27,7 +28,7 @@ const phoneVariant = (over: Partial<VariantInput> = {}): VariantInput => ({
 });
 
 async function makeIphone() {
-  return createProduct(db, {
+  return createProduct(db, TEST_OWNER, {
     name: "iPhone 15 Pro Max",
     brand: "Apple",
     category: "PHONE",
@@ -53,7 +54,7 @@ describe("createProduct", () => {
     const second = await makeIphone();
     const p = await getProduct(db, second.productId);
     expect(p?.slug).toBe("iphone-15-pro-max-2");
-    const { variantId } = await addVariant(db, second.productId, phoneVariant());
+    const { variantId } = await addVariant(db, TEST_OWNER, second.productId, phoneVariant());
     const skus = (await getProduct(db, second.productId))?.variants.map((v) => v.sku);
     expect(skus).toContain("IPHONE-15-PRO-MAX-256GB-TITAN-DEN-2");
     expect(variantId).toBeTruthy();
@@ -68,7 +69,7 @@ describe("createProduct", () => {
 
   it("rejects an empty name", async () => {
     await expect(
-      createProduct(db, { name: "  ", brand: "Apple", category: "PHONE", firstVariant: phoneVariant() }),
+      createProduct(db, TEST_OWNER, { name: "  ", brand: "Apple", category: "PHONE", firstVariant: phoneVariant() }),
     ).rejects.toThrow(CatalogRuleError);
   });
 });
@@ -76,22 +77,31 @@ describe("createProduct", () => {
 describe("updateProduct", () => {
   it("keeps the slug when renaming", async () => {
     const { productId } = await makeIphone();
-    await updateProduct(db, productId, { name: "iPhone 15 Pro Max (VN/A)", brand: "Apple", category: "PHONE" });
+    await updateProduct(db, TEST_OWNER, productId, { name: "iPhone 15 Pro Max (VN/A)", brand: "Apple", category: "PHONE" });
     const p = await getProduct(db, productId);
     expect(p?.name).toBe("iPhone 15 Pro Max (VN/A)");
     expect(p?.slug).toBe("iphone-15-pro-max");
   });
 });
 
+describe("permissions", () => {
+  it("staff cannot change the catalog, even calling the service directly", async () => {
+    const staff = { id: "s", name: "NV", phone: "0911111111", role: "STAFF" as const };
+    await expect(
+      createProduct(db, staff, { name: "X", brand: "Y", category: "PHONE", firstVariant: phoneVariant() }),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+  });
+});
+
 describe("unknown ids", () => {
   it("are rule errors, not 500s", async () => {
     const msg = new CatalogRuleError("Không tìm thấy sản phẩm, vui lòng tải lại trang");
-    await expect(updateProduct(db, "khong-co", { name: "X", brand: "Y", category: "PHONE" })).rejects.toThrow(msg);
-    await expect(addVariant(db, "khong-co", phoneVariant())).rejects.toThrow(msg);
-    await expect(updateVariant(db, "khong-co", phoneVariant())).rejects.toThrow(msg);
-    await expect(deleteVariant(db, "khong-co")).rejects.toThrow(msg);
-    await expect(setArchived(db, { productId: "khong-co" }, true)).rejects.toThrow(msg);
-    await expect(setArchived(db, { variantId: "khong-co" }, true)).rejects.toThrow(msg);
+    await expect(updateProduct(db, TEST_OWNER, "khong-co", { name: "X", brand: "Y", category: "PHONE" })).rejects.toThrow(msg);
+    await expect(addVariant(db, TEST_OWNER, "khong-co", phoneVariant())).rejects.toThrow(msg);
+    await expect(updateVariant(db, TEST_OWNER, "khong-co", phoneVariant())).rejects.toThrow(msg);
+    await expect(deleteVariant(db, TEST_OWNER, "khong-co")).rejects.toThrow(msg);
+    await expect(setArchived(db, TEST_OWNER, { productId: "khong-co" }, true)).rejects.toThrow(msg);
+    await expect(setArchived(db, TEST_OWNER, { variantId: "khong-co" }, true)).rejects.toThrow(msg);
   });
 });
 
@@ -100,17 +110,17 @@ describe("variants with stock", () => {
     const { productId } = await makeIphone();
     const variantId = (await getProduct(db, productId))!.variants[0].id;
     await addDevice(variantId);
-    await expect(deleteVariant(db, variantId)).rejects.toThrow(
+    await expect(deleteVariant(db, TEST_OWNER, variantId)).rejects.toThrow(
       new CatalogRuleError("Biến thể đã có máy hoặc đơn hàng, chỉ có thể ẩn"),
     );
-    await setArchived(db, { variantId }, true);
+    await setArchived(db, TEST_OWNER, { variantId }, true);
     expect(await searchVariants(db, "iphone 15")).toHaveLength(0);
   });
 
   it("can delete a variant without stock", async () => {
     const { productId } = await makeIphone();
-    const { variantId } = await addVariant(db, productId, phoneVariant({ storage: "512GB" }));
-    await deleteVariant(db, variantId);
+    const { variantId } = await addVariant(db, TEST_OWNER, productId, phoneVariant({ storage: "512GB" }));
+    await deleteVariant(db, TEST_OWNER, variantId);
     expect((await getProduct(db, productId))?.variants).toHaveLength(1);
   });
 
@@ -118,13 +128,13 @@ describe("variants with stock", () => {
     const { productId } = await makeIphone();
     const variantId = (await getProduct(db, productId))!.variants[0].id;
     await addDevice(variantId);
-    await expect(updateVariant(db, variantId, phoneVariant({ isSerialized: false }))).rejects.toThrow(
+    await expect(updateVariant(db, TEST_OWNER, variantId, phoneVariant({ isSerialized: false }))).rejects.toThrow(
       new CatalogRuleError("Không thể đổi loại quản lý khi đã có hàng"),
     );
   });
 
   it("cannot switch an accessory with stock to serialized", async () => {
-    const { productId } = await createProduct(db, {
+    const { productId } = await createProduct(db, TEST_OWNER, {
       name: "Kính cường lực iPhone",
       brand: "OEM",
       category: "ACCESSORY",
@@ -133,14 +143,14 @@ describe("variants with stock", () => {
     const variantId = (await getProduct(db, productId))!.variants[0].id;
     await db.productVariant.update({ where: { id: variantId }, data: { stockQty: 3 } });
     await expect(
-      updateVariant(db, variantId, { isSerialized: true, referencePrice: null, newPrice: 150_000n }),
+      updateVariant(db, TEST_OWNER, variantId, { isSerialized: true, referencePrice: null, newPrice: 150_000n }),
     ).rejects.toThrow(new CatalogRuleError("Không thể đổi loại quản lý khi đã có hàng"));
   });
 
   it("updates prices of a variant", async () => {
     const { productId } = await makeIphone();
     const variantId = (await getProduct(db, productId))!.variants[0].id;
-    await updateVariant(db, variantId, phoneVariant({ referencePrice: 7_200_000n, newPrice: 30_000_000n }));
+    await updateVariant(db, TEST_OWNER, variantId, phoneVariant({ referencePrice: 7_200_000n, newPrice: 30_000_000n }));
     const v = (await getProduct(db, productId))!.variants[0];
     expect([v.referencePrice, v.newPrice]).toEqual([7_200_000n, 30_000_000n]);
   });
@@ -149,7 +159,7 @@ describe("variants with stock", () => {
 describe("searchVariants", () => {
   it("matches accent- and space-insensitively and can exclude accessories", async () => {
     await makeIphone();
-    await createProduct(db, {
+    await createProduct(db, TEST_OWNER, {
       name: "Kính cường lực iPhone",
       brand: "OEM",
       category: "ACCESSORY",
@@ -167,7 +177,7 @@ describe("searchVariants", () => {
 
   it("hides archived products", async () => {
     const { productId } = await makeIphone();
-    await setArchived(db, { productId }, true);
+    await setArchived(db, TEST_OWNER, { productId }, true);
     expect(await searchVariants(db, "iphone")).toHaveLength(0);
   });
 });
@@ -177,7 +187,7 @@ describe("listProducts", () => {
     const { productId } = await makeIphone();
     const variantId = (await getProduct(db, productId))!.variants[0].id;
     await db.device.create({ data: { variantId, imei: "356938035643809", condition: "USED", costPrice: 1n, status: "LISTED" } });
-    const acc = await createProduct(db, {
+    const acc = await createProduct(db, TEST_OWNER, {
       name: "Củ sạc 20W",
       brand: "OEM",
       category: "ACCESSORY",
@@ -188,7 +198,7 @@ describe("listProducts", () => {
     expect(phones.map((p) => [p.name, p.variantCount, p.listedDeviceCount])).toEqual([["iPhone 15 Pro Max", 1, 1]]);
     expect((await listProducts(db, { q: "cu sac" })).map((p) => p.name)).toEqual(["Củ sạc 20W"]);
 
-    await setArchived(db, { productId: acc.productId }, true);
+    await setArchived(db, TEST_OWNER, { productId: acc.productId }, true);
     expect((await listProducts(db, {})).map((p) => p.name)).toEqual(["iPhone 15 Pro Max"]);
     expect(await listProducts(db, { includeArchived: true })).toHaveLength(2);
   });

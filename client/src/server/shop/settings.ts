@@ -1,6 +1,8 @@
 // Thông tin cửa hàng hiển thị trên website (ShopSetting key "shop.info"), gộp với mặc định.
 import { z } from "zod";
 import type { Db } from "../db";
+import { assertCan } from "../auth/permissions";
+import type { SessionUser } from "../auth/session";
 import { normalizePhone } from "../auth/phone";
 
 export type ShopInfo = {
@@ -28,6 +30,15 @@ export const DEFAULT_SHOP_INFO: ShopInfo = {
 };
 
 const KEY = "shop.info";
+
+/** Độ dài tối đa từng trường (hiển thị trên website; chặn dán nhầm văn bản rất dài). */
+const MAX_LENGTH: Partial<Record<keyof ShopInfo, number>> = {
+  name: 100,
+  address: 300,
+  hours: 100,
+  warrantyText: 2000,
+  returnText: 2000,
+};
 
 export class ShopSettingError extends Error {
   constructor(message: string) {
@@ -61,7 +72,8 @@ export async function getShopInfo(db: Db): Promise<ShopInfo> {
   return merged;
 }
 
-export async function saveShopInfo(db: Db, patch: Partial<ShopInfo>): Promise<ShopInfo> {
+export async function saveShopInfo(db: Db, actor: SessionUser, patch: Partial<ShopInfo>): Promise<ShopInfo> {
+  assertCan(actor.role, "user.manage"); // trang Cài đặt dùng chung quyền quản trị với Nhân viên
   const current = await getShopInfo(db);
   const next: ShopInfo = { ...current };
 
@@ -81,6 +93,8 @@ export async function saveShopInfo(db: Db, patch: Partial<ShopInfo>): Promise<Sh
       next[k] = phone;
     } else {
       if (k === "name" && !value) throw new ShopSettingError("Vui lòng nhập tên cửa hàng");
+      const max = MAX_LENGTH[k];
+      if (max && value.length > max) throw new ShopSettingError(`Nội dung quá dài (tối đa ${max} ký tự)`);
       next[k] = value;
     }
   }

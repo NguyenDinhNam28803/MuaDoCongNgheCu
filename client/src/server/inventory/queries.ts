@@ -154,7 +154,7 @@ export async function listDevices(
     db.device.findMany({
       where,
       select: { ...baseSelect, ...(showCost && { costPrice: true }) },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "asc" }], // id: máy cùng phiếu nhập có thể trùng createdAt
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
     }),

@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { createUser, resetDb, testDb as db } from "../../../test/db";
+import { createUser, resetDb, testDb as db, TEST_OWNER } from "../../../test/db";
 import type { SessionUser } from "../auth/session";
 import { createProduct, getProduct } from "../catalog/products";
 import { IntakeRuleError } from "./errors";
@@ -20,14 +20,14 @@ let accessoryId: string;
 beforeEach(async () => {
   const u = await createUser({ role: "STAFF", name: "Nhân viên" });
   actor = { id: u.id, name: u.name, phone: u.phone, role: u.role };
-  const p = await createProduct(db, {
+  const p = await createProduct(db, TEST_OWNER, {
     name: "iPhone 13",
     brand: "Apple",
     category: "PHONE",
     firstVariant: { storage: "128GB", isSerialized: true, referencePrice: 7_500_000n, newPrice: null },
   });
   variantId = (await getProduct(db, p.productId))!.variants[0].id;
-  const a = await createProduct(db, {
+  const a = await createProduct(db, TEST_OWNER, {
     name: "Củ sạc",
     brand: "OEM",
     category: "ACCESSORY",

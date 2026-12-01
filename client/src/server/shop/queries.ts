@@ -107,8 +107,16 @@ async function searchVariantIds(db: Db, q: string): Promise<string[]> {
     .map((v) => v.id);
 }
 
+/** Model hoặc biến thể chủ shop đã ẩn thì máy của nó cũng không hiện trên website. */
+const notArchived: Prisma.DeviceWhereInput = { variant: { archived: false, product: { archived: false } } };
+
+/** Máy hiện trên website: còn bán, có giá, model/biến thể không bị ẩn. */
+function onSaleWhere(now: Date): Prisma.DeviceWhereInput[] {
+  return [availableForSaleWhere(now), { listPrice: { not: null } }, notArchived];
+}
+
 async function publicWhere(db: Db, filter: PublicDeviceFilter, now: Date): Promise<Prisma.DeviceWhereInput> {
-  const and: Prisma.DeviceWhereInput[] = [availableForSaleWhere(now), { listPrice: { not: null } }];
+  const and: Prisma.DeviceWhereInput[] = onSaleWhere(now);
   if (filter.q?.trim()) and.push({ variantId: { in: await searchVariantIds(db, filter.q) } });
   if (filter.category) and.push({ variant: { product: { category: filter.category } } });
   if (filter.condition) and.push({ condition: filter.condition });
@@ -132,10 +140,11 @@ export async function listPublicDevices(
 
   const orderBy: Prisma.DeviceOrderByWithRelationInput[] =
     filter.sort === "price-asc"
-      ? [{ listPrice: "asc" }]
+      ? [{ listPrice: "asc" }, { id: "asc" }]
       : filter.sort === "price-desc"
-        ? [{ listPrice: "desc" }]
-        : [{ listedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }];
+        ? [{ listPrice: "desc" }, { id: "asc" }]
+        : [{ listedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }, { id: "asc" }];
+  // id cuối cùng: nhiều máy cùng giá / cùng thời điểm thì thứ tự vẫn cố định, không lặp hay sót giữa các trang.
   const page = Math.max(1, Math.floor(filter.page ?? 1));
 
   const [rows, total] = await Promise.all([
@@ -160,6 +169,7 @@ export async function getPublicDevice(db: Db, deviceId: string, now: Date = new 
       status: true,
       reservedUntil: true,
       regionCode: true,
+      variant: { select: { ...cardSelect.variant.select, archived: true, product: { select: { ...cardSelect.variant.select.product.select, archived: true } } } },
       inspections: {
         orderBy: { createdAt: "desc" },
         take: 1,
@@ -167,7 +177,7 @@ export async function getPublicDevice(db: Db, deviceId: string, now: Date = new 
       },
     },
   });
-  if (!row) return null;
+  if (!row || row.variant.archived || row.variant.product.archived) return null;
   const status = publicStatus(row.status, row.reservedUntil, now);
   if (!status) return null;
 
@@ -209,7 +219,7 @@ export async function listPublicAccessories(db: Db): Promise<PublicAccessory[]> 
 /** Máy cùng loại, khác máy hiện tại — gợi ý khi máy đã bán. */
 export async function listSimilarDevices(db: Db, category: ProductCategory, excludeId: string, now: Date = new Date()) {
   const rows = await db.device.findMany({
-    where: { AND: [availableForSaleWhere(now), { listPrice: { not: null } }, { id: { not: excludeId } }, { variant: { product: { category } } }] },
+    where: { AND: [...onSaleWhere(now), { id: { not: excludeId } }, { variant: { product: { category } } }] },
     select: cardSelect,
     orderBy: { listedAt: { sort: "desc", nulls: "last" } },
     take: 4,
@@ -221,7 +231,7 @@ export type SitemapEntry = { id: string; slug: string; updatedAt: Date };
 
 export async function listSitemapDevices(db: Db, now: Date = new Date()): Promise<SitemapEntry[]> {
   const rows = await db.device.findMany({
-    where: { AND: [availableForSaleWhere(now), { listPrice: { not: null } }] },
+    where: { AND: onSaleWhere(now) },
     select: { id: true, updatedAt: true, variant: { select: { storage: true, ram: true, color: true, product: { select: { name: true } } } } },
   });
   return rows.map((r) => ({ id: r.id, slug: deviceSlug(r.variant.product.name, variantLabel(r.variant)), updatedAt: r.updatedAt }));

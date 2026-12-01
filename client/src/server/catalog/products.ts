@@ -3,6 +3,8 @@ import type { z } from "zod";
 import type { ProductCategory } from "@/generated/prisma/enums";
 import { slugify } from "@/lib/slug";
 import type { Db } from "../db";
+import { assertCan } from "../auth/permissions";
+import type { SessionUser } from "../auth/session";
 import { isForeignKeyViolation, isNotFound, retryOnUniqueViolation } from "../db-errors";
 import { CatalogRuleError } from "./errors";
 import {
@@ -59,8 +61,10 @@ async function uniqueSku(db: Db, productName: string, v: VariantAttrs): Promise<
 
 export async function createProduct(
   db: Db,
+  actor: SessionUser,
   input: ProductInput & { firstVariant: VariantInput },
 ): Promise<{ productId: string }> {
+  assertCan(actor.role, "catalog.manage");
   const product = parse(productInputSchema, input);
   const variant = parse(variantInputSchema, input.firstVariant);
   // Slug/SKU tự sinh theo kiểu "kiểm tra rồi tạo": hai người tạo cùng tên một lúc có thể chọn trùng giá trị,
@@ -77,12 +81,18 @@ export async function createProduct(
 }
 
 /** Slug giữ nguyên khi đổi tên để link cũ không gãy. */
-export async function updateProduct(db: Db, productId: string, input: ProductInput): Promise<void> {
+export async function updateProduct(
+  db: Db,
+  actor: SessionUser, productId: string, input: ProductInput): Promise<void> {
+  assertCan(actor.role, "catalog.manage");
   const data = parse(productInputSchema, input);
   await mapDbErrors(() => db.product.update({ where: { id: productId }, data }));
 }
 
-export async function addVariant(db: Db, productId: string, input: VariantInput): Promise<{ variantId: string }> {
+export async function addVariant(
+  db: Db,
+  actor: SessionUser, productId: string, input: VariantInput): Promise<{ variantId: string }> {
+  assertCan(actor.role, "catalog.manage");
   const variant = parse(variantInputSchema, input);
   return mapDbErrors(async () => {
     const product = await db.product.findUniqueOrThrow({ where: { id: productId }, select: { name: true } });
@@ -95,7 +105,10 @@ export async function addVariant(db: Db, productId: string, input: VariantInput)
 }
 
 /** SKU giữ nguyên khi sửa. */
-export async function updateVariant(db: Db, variantId: string, input: VariantInput): Promise<void> {
+export async function updateVariant(
+  db: Db,
+  actor: SessionUser, variantId: string, input: VariantInput): Promise<void> {
+  assertCan(actor.role, "catalog.manage");
   const data = parse(variantInputSchema, input);
   await mapDbErrors(async () => {
     const current = await db.productVariant.findUniqueOrThrow({
@@ -109,7 +122,10 @@ export async function updateVariant(db: Db, variantId: string, input: VariantInp
   });
 }
 
-export async function deleteVariant(db: Db, variantId: string): Promise<void> {
+export async function deleteVariant(
+  db: Db,
+  actor: SessionUser, variantId: string): Promise<void> {
+  assertCan(actor.role, "catalog.manage");
   await mapDbErrors(async () => {
     const v = await db.productVariant.findUniqueOrThrow({
       where: { id: variantId },
@@ -124,9 +140,11 @@ export async function deleteVariant(db: Db, variantId: string): Promise<void> {
 
 export async function setArchived(
   db: Db,
+  actor: SessionUser,
   target: { productId: string } | { variantId: string },
   archived: boolean,
 ): Promise<void> {
+  assertCan(actor.role, "catalog.manage");
   await mapDbErrors(async () => {
     if ("productId" in target) {
       await db.product.update({ where: { id: target.productId }, data: { archived } });
