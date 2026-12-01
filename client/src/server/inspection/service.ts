@@ -5,6 +5,7 @@ import { formatVnd } from "@/lib/money";
 import type { Db } from "../db";
 import { assertCan } from "../auth/permissions";
 import type { SessionUser } from "../auth/session";
+import { openCycleId } from "../devices/cycles";
 import { transition, transitionInTx } from "../devices/service";
 import { isKeyOfKind, type PhotoKind } from "../storage/keys";
 import { objectExists as s3ObjectExists } from "../storage/s3";
@@ -220,7 +221,9 @@ export async function finishRefurbish(
       },
     });
     if (input.cost > 0n) {
-      await tx.deviceCost.create({ data: { deviceId, type: "REFURBISH", amount: input.cost, note } });
+      // Chi phí thuộc vòng hiện tại: lần mua lại sau sẽ có vòng mới, không cộng dồn chi phí cũ.
+      const cycleId = await openCycleId(tx, deviceId);
+      await tx.deviceCost.create({ data: { deviceId, cycleId, type: "REFURBISH", amount: input.cost, note } });
     }
     await transitionInTx(tx, {
       deviceId,

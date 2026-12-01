@@ -142,7 +142,8 @@ describe("transitionInTx", () => {
     const d = await makeDevice("LISTED");
     await expect(
       db.$transaction(async (tx) => {
-        await tx.deviceCost.create({ data: { deviceId: d.id, type: "OTHER", amount: 1n } });
+        const cycle = await tx.deviceCycle.findFirstOrThrow({ where: { deviceId: d.id } });
+        await tx.deviceCost.create({ data: { deviceId: d.id, cycleId: cycle.id, type: "OTHER", amount: 1n } });
         await transitionInTx(tx, { deviceId: d.id, from: "SOLD", to: "INTAKE" });
       }),
     ).rejects.toBeInstanceOf(DeviceConflictError);

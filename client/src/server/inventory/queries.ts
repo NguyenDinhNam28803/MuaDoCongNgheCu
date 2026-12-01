@@ -48,7 +48,20 @@ export type AcquisitionInfo = {
   totalPrice: bigint;
 };
 
+/** Một lần nhập của máy (chỉ Chủ xem): nguồn, giá vốn và chi phí riêng của vòng đó. */
+export type DeviceCycleInfo = {
+  seq: number;
+  startedAt: Date;
+  endedAt: Date | null;
+  costPrice: bigint;
+  extraCosts: bigint;
+  acquisitionType: AcquisitionType | null;
+  sellerName: string | null;
+  sourceName: string | null;
+};
+
 export type DeviceDetail = DeviceListItem & {
+  cycles?: DeviceCycleInfo[];
   regionCode: string | null;
   batteryPct: number | null;
   isRefurbished: boolean;
@@ -176,6 +189,20 @@ export async function getDeviceDetail(
         orderBy: { createdAt: "asc" },
         select: { fromStatus: true, toStatus: true, reason: true, createdAt: true, actor: { select: { name: true } } },
       },
+      ...(showCost &&
+        showSeller && {
+          cycles: {
+            orderBy: { seq: "desc" },
+            select: {
+              seq: true,
+              startedAt: true,
+              endedAt: true,
+              costPrice: true,
+              costs: { select: { amount: true } },
+              acquisition: { select: { type: true, sellerName: true, sourceName: true } },
+            },
+          },
+        }),
       ...(showSeller && {
         acquisition: {
           select: {
@@ -207,6 +234,20 @@ export async function getDeviceDetail(
     })),
   };
 
+  const cycles = (row as unknown as { cycles?: CycleRow[] }).cycles;
+  if (cycles) {
+    detail.cycles = cycles.map((c) => ({
+      seq: c.seq,
+      startedAt: c.startedAt,
+      endedAt: c.endedAt,
+      costPrice: c.costPrice,
+      extraCosts: c.costs.reduce((sum, x) => sum + x.amount, 0n),
+      acquisitionType: c.acquisition?.type ?? null,
+      sellerName: c.acquisition?.sellerName ?? null,
+      sourceName: c.acquisition?.sourceName ?? null,
+    }));
+  }
+
   const acq = (row as { acquisition?: { sellerIdDocKey: string | null } & Omit<AcquisitionInfo, "hasIdDoc"> | null })
     .acquisition;
   if (showSeller && acq) {
@@ -222,6 +263,15 @@ export async function getDeviceDetail(
   }
   return detail;
 }
+
+type CycleRow = {
+  seq: number;
+  startedAt: Date;
+  endedAt: Date | null;
+  costPrice: bigint;
+  costs: { amount: bigint }[];
+  acquisition: { type: AcquisitionType; sellerName: string | null; sourceName: string | null } | null;
+};
 
 export async function getIdDocViewUrl(db: Db, viewer: SessionUser, deviceId: string): Promise<string | null> {
   assertCan(viewer.role, "acquisition.viewSeller");

@@ -5,6 +5,9 @@
 //  - Giá luôn là số nguyên VND (BigInt), không dùng số thực.
 //  - Đổi Device.status CHỈ qua src/server/devices (hàm transition), không ghi thẳng.
 //  - InspectionReport và DeviceEvent chỉ ghi thêm, không sửa.
+//  - Mỗi lần máy vào kho là một DeviceCycle (giá vốn, phiếu nhập, chi phí riêng). Ràng buộc nằm trong SQL
+//    migration (Prisma không biểu diễn được): trigger tạo vòng 1 khi thêm Device; mỗi máy đúng một vòng
+//    đang mở (partial unique "DeviceCycle_one_open_per_device").
 
 generator client {
   provider = "prisma-client"
@@ -205,8 +208,31 @@ model Device {
   costs       DeviceCost[]
   orderItems  OrderItem[]
   warranties  Warranty[]
+  cycles      DeviceCycle[]
 
   @@index([status, variantId])
+}
+
+/// Một vòng đời trong kho: từ lúc nhập (hoặc mua lại) đến lần nhập kế tiếp. Giữ nguồn gốc + giá vốn của từng
+/// lần nhập, để mua lại máy đã bán không xóa phiếu nhập cũ và chi phí lần trước không tính vào lãi lần sau.
+/// Device.costPrice / acquisitionId là bản sao của vòng đang mở (để truy vấn kho hiện có giữ nguyên).
+model DeviceCycle {
+  id            String    @id @default(cuid())
+  deviceId      String
+  /// 1, 2, 3… theo thứ tự nhập
+  seq           Int
+  acquisitionId String?
+  costPrice     BigInt
+  startedAt     DateTime  @default(now())
+  /// Đóng khi máy được nhập lại (vòng mới bắt đầu); vòng cuối luôn mở
+  endedAt       DateTime?
+
+  device      Device       @relation(fields: [deviceId], references: [id])
+  acquisition Acquisition? @relation(fields: [acquisitionId], references: [id])
+  costs       DeviceCost[]
+
+  @@unique([deviceId, seq])
+  @@index([acquisitionId])
 }
 
 /// Bất biến: kiểm lại thì tạo bản mới.
@@ -257,14 +283,18 @@ model DeviceEvent {
 model DeviceCost {
   id        String         @id @default(cuid())
   deviceId  String
+  /// Vòng mà chi phí thuộc về (lãi tính theo vòng)
+  cycleId   String
   type      DeviceCostType
   amount    BigInt
   note      String?
   createdAt DateTime       @default(now())
 
-  device Device @relation(fields: [deviceId], references: [id])
+  device Device      @relation(fields: [deviceId], references: [id])
+  cycle  DeviceCycle @relation(fields: [cycleId], references: [id])
 
   @@index([deviceId])
+  @@index([cycleId])
 }
 
 /// Nguồn vào của máy. Thông tin người bán chỉ OWNER xem được.
@@ -286,8 +316,9 @@ model Acquisition {
   createdById    String
   createdAt      DateTime        @default(now())
 
-  createdBy User     @relation(fields: [createdById], references: [id])
+  createdBy User          @relation(fields: [createdById], references: [id])
   devices   Device[]
+  cycles    DeviceCycle[]
 }
 
 // ───────────── Đơn hàng & bảo hành ─────────────

@@ -8,6 +8,7 @@ import { normalizePhone } from "../auth/phone";
 import type { SessionUser } from "../auth/session";
 import { isUniqueViolation } from "../db-errors";
 import { DeviceConflictError } from "../devices/errors";
+import { startNewCycle } from "../devices/cycles";
 import { transitionInTx } from "../devices/service";
 import { isKeyOfKind, type PhotoKind } from "../storage/keys";
 import { objectExists as s3ObjectExists } from "../storage/s3";
@@ -162,7 +163,7 @@ export async function intakeDevices(
   const totalPrice = devices.reduce((sum, d) => sum + d.costPrice, 0n);
 
   try {
-    const written = await writeIntake(db, actor, input, seller, plans, totalPrice);
+    const written = await writeIntake(db, actor, input, seller, plans, totalPrice, now);
     return { ...written, warnings };
   } catch (e) {
     // Các kiểm tra ở trên chạy ngoài giao dịch; một request khác có thể nhập/mua lại cùng máy ngay sau đó.
@@ -182,6 +183,7 @@ async function writeIntake(
   seller: ReturnType<typeof validate>["seller"],
   plans: Array<{ device: CheckedDevice; check: IdentifierCheck }>,
   totalPrice: bigint,
+  now: Date,
 ): Promise<{ acquisitionId: string; deviceIds: string[] }> {
   return db.$transaction(async (tx) => {
     const acquisition = await tx.acquisition.create({
@@ -217,6 +219,8 @@ async function writeIntake(
           reason: "Mua lại máy đã bán",
           data: { ...fields, grade: null, batteryPct: null, listPrice: null, isRefurbished: false, listedAt: null, soldAt: null },
         });
+        // Vòng cũ (phiếu nhập, giá vốn, chi phí của lần trước) được giữ nguyên; Device chỉ mang bản sao vòng mới.
+        await startNewCycle(tx, { deviceId: check.deviceId, acquisitionId: acquisition.id, costPrice: device.costPrice, now });
         deviceIds.push(check.deviceId);
       } else {
         const created = await tx.device.create({

@@ -222,6 +222,39 @@ describe("buyback of a sold device", () => {
     expect(d.events).toHaveLength(3);
   });
 
+  it("keeps the first acquisition and its costs in cycle 1; buyback opens cycle 2 (lỗi C2)", async () => {
+    // Lần 1: thu từ khách A, tân trang 300k, rồi bán.
+    const first = await intakeDevices(db, actor, tradeIn(), exists);
+    const deviceId = first.deviceIds[0];
+    const c1 = await db.deviceCycle.findFirstOrThrow({ where: { deviceId } });
+    expect(c1).toMatchObject({ seq: 1, acquisitionId: first.acquisitionId, costPrice: 7_000_000n, endedAt: null });
+    await db.deviceCost.create({ data: { deviceId, cycleId: c1.id, type: "REFURBISH", amount: 300_000n } });
+    await db.device.update({ where: { id: deviceId }, data: { status: "SOLD" } });
+
+    // Lần 2: mua lại từ khách B với giá khác.
+    const second = await intakeDevices(
+      db,
+      actor,
+      tradeIn({
+        seller: { name: "Trần Thị B", phone: "0987654321", idDocKey: DOC, originPledged: true, consent: true },
+        devices: [{ variantId, imei: IMEI, condition: "USED", costPrice: 5_500_000n }],
+      }),
+      exists,
+    );
+
+    const cycles = await db.deviceCycle.findMany({ where: { deviceId }, orderBy: { seq: "asc" }, include: { costs: true, acquisition: true } });
+    expect(cycles).toHaveLength(2);
+    expect(cycles[0]).toMatchObject({ seq: 1, acquisitionId: first.acquisitionId, costPrice: 7_000_000n });
+    expect(cycles[0].endedAt).not.toBeNull();
+    expect(cycles[0].acquisition?.sellerName).toBe("Nguyễn Văn A"); // nguồn gốc người bán đầu còn nguyên
+    expect(cycles[0].costs.map((c) => c.amount)).toEqual([300_000n]);
+    expect(cycles[1]).toMatchObject({ seq: 2, acquisitionId: second.acquisitionId, costPrice: 5_500_000n, endedAt: null });
+    expect(cycles[1].costs).toHaveLength(0); // chi phí lần trước không tính vào vòng mới
+
+    const d = await db.device.findUniqueOrThrow({ where: { id: deviceId } });
+    expect(d).toMatchObject({ acquisitionId: second.acquisitionId, costPrice: 5_500_000n });
+  });
+
   it("warns when the IMEI was taken in twice within 90 days", async () => {
     const now = new Date("2026-11-14T08:00:00Z");
     const d = await db.device.create({ data: { variantId, imei: IMEI, condition: "USED", costPrice: 1n, status: "SOLD" } });
