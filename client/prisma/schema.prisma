@@ -8,6 +8,8 @@
 //  - Mỗi lần máy vào kho là một DeviceCycle (giá vốn, phiếu nhập, chi phí riêng). Ràng buộc nằm trong SQL
 //    migration (Prisma không biểu diễn được): trigger tạo vòng 1 khi thêm Device; mỗi máy đúng một vòng
 //    đang mở (partial unique "DeviceCycle_one_open_per_device").
+//  - Migration db_invariants (SQL tay): CHECK cho tiền/pin/tồn kho/IMEI-serial/OrderItem, và trigger chặn
+//    UPDATE/DELETE trên InspectionReport, DeviceEvent. Viết lại migration thì phải giữ các ràng buộc này.
 
 generator client {
   provider = "prisma-client"
@@ -211,6 +213,12 @@ model Device {
   cycles      DeviceCycle[]
 
   @@index([status, variantId])
+  // Danh sách kho (lọc trạng thái, mới nhất trước) và website (đang bán, mới lên kệ trước)
+  @@index([status, createdAt])
+  @@index([status, listedAt])
+  // Đếm máy theo biến thể (catalog) và tra máy theo phiếu nhập
+  @@index([variantId])
+  @@index([acquisitionId])
 }
 
 /// Một vòng đời trong kho: từ lúc nhập (hoặc mua lại) đến lần nhập kế tiếp. Giữ nguồn gốc + giá vốn của từng
@@ -261,6 +269,8 @@ model InspectionReport {
   orderItems OrderItem[]
 
   @@index([deviceId, createdAt])
+  // Chống mượn ảnh máy khác: photoKeys && ARRAY[...]
+  @@index([photoKeys], type: Gin)
 }
 
 /// Nhật ký chuyển trạng thái, chỉ ghi thêm. Cũng là lịch sử giữ máy.
