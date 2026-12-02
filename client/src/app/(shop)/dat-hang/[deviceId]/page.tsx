@@ -37,7 +37,7 @@ async function PlaceOrder({ params }: { params: PageProps<"/dat-hang/[deviceId]"
       <div className="flex gap-3 rounded-2xl border bg-card p-3.5">
         {d.coverPhotoUrl && (
           // eslint-disable-next-line @next/next/no-img-element -- ảnh thật từ kho R2/S3
-          <img src={d.coverPhotoUrl} alt="" className="size-20 shrink-0 rounded-xl border object-cover" />
+          <img src={d.coverThumbUrl ?? d.coverPhotoUrl} alt="" className="size-20 shrink-0 rounded-xl border object-cover" />
         )}
         <div className="flex flex-col justify-center">
           <h1 className="text-lg font-extrabold leading-tight">

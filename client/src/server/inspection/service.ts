@@ -7,7 +7,7 @@ import { assertCan } from "../auth/permissions";
 import type { SessionUser } from "../auth/session";
 import { openCycleId } from "../devices/cycles";
 import { transition, transitionInTx } from "../devices/service";
-import { isKeyOfKind, type PhotoKind } from "../storage/keys";
+import { isKeyOfKind, type PhotoKind, thumbKeyOf } from "../storage/keys";
 import { objectExists as s3ObjectExists } from "../storage/s3";
 import { InspectionRuleError } from "./errors";
 import { TEMPLATE_VERSION, checklistFor, type ChecklistResult } from "./templates";
@@ -135,8 +135,12 @@ export async function submitInspection(
   checkLengths(input);
   const checklist = normalizeChecklist(device.variant.product.category, input.checklist);
 
-  await assertPhotosUploaded(photoKeys, deps.objectExists ?? s3ObjectExists);
+  const exists = deps.objectExists ?? s3ObjectExists;
+  await assertPhotosUploaded(photoKeys, exists);
   await assertPhotosNotFromOtherDevice(db, deviceId, photoKeys);
+  // Thiếu bản thu nhỏ (trình duyệt cũ, tải lỗi giữa chừng) không chặn kiểm định: website dùng ảnh gốc.
+  const hasThumbs =
+    photoKeys.length > 0 && (await Promise.all(photoKeys.map((k) => exists("device", thumbKeyOf(k))))).every(Boolean);
 
   const to: DeviceStatus =
     input.decision === "LIST" ? "LISTED" : input.decision === "REFURBISH" ? "REFURBISHING" : "REJECTED";
@@ -153,6 +157,7 @@ export async function submitInspection(
         grade,
         replacedParts: input.replacedParts.map((p) => p.trim()).filter(Boolean),
         photoKeys,
+        hasThumbs,
         accountLocked: input.accountLocked,
         dataWiped: input.dataWiped,
         passed: input.decision !== "REJECT",
@@ -214,6 +219,7 @@ export async function finishRefurbish(
         grade: latest!.grade,
         replacedParts,
         photoKeys: latest!.photoKeys,
+        hasThumbs: latest!.hasThumbs,
         accountLocked: latest!.accountLocked,
         dataWiped: latest!.dataWiped,
         passed: true,

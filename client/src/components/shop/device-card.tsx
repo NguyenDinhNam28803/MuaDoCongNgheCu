@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { FULL_WIDTH, THUMB_WIDTH } from "@/lib/photo-sizes";
 import { formatVnd } from "@/lib/money";
 import type { PublicDeviceCard } from "@/server/shop/queries";
 
@@ -21,6 +22,16 @@ export function PhotoPlaceholder({ className = "" }: { className?: string }) {
   return <div className={`bg-[repeating-linear-gradient(135deg,#eef1f4_0_12px,#e6ebef_12px_24px)] ${className}`} aria-hidden="true" />;
 }
 
+/**
+ * Ảnh bìa có srcset: trình duyệt tự chọn bản 480px (điện thoại, lưới 2 cột) hoặc ảnh gốc (màn lớn / mật độ điểm
+ * ảnh cao). `sizes` mô tả ô ảnh rộng bao nhiêu so với màn hình. Báo cáo cũ không có bản thu nhỏ → chỉ ảnh gốc.
+ */
+export function coverImgProps(d: Pick<PublicDeviceCard, "coverPhotoUrl" | "coverThumbUrl">, sizes: string) {
+  if (!d.coverPhotoUrl) return null;
+  if (!d.coverThumbUrl) return { src: d.coverPhotoUrl };
+  return { src: d.coverThumbUrl, srcSet: `${d.coverThumbUrl} ${THUMB_WIDTH}w, ${d.coverPhotoUrl} ${FULL_WIDTH}w`, sizes };
+}
+
 export function DeviceCard({ d }: { d: PublicDeviceCard }) {
   return (
     <li>
@@ -31,7 +42,12 @@ export function DeviceCard({ d }: { d: PublicDeviceCard }) {
         <div className="aspect-square bg-muted">
           {d.coverPhotoUrl ? (
             // eslint-disable-next-line @next/next/no-img-element -- ảnh thật từ kho R2/S3
-            <img src={d.coverPhotoUrl} alt={`${d.productName} ${d.variantLabel}`} loading="lazy" className="size-full object-cover" />
+            <img
+              {...coverImgProps(d, "(min-width: 1024px) 25vw, (min-width: 640px) 33vw, 50vw")}
+              alt={`${d.productName} ${d.variantLabel}`}
+              loading="lazy"
+              className="size-full object-cover"
+            />
           ) : (
             <PhotoPlaceholder className="size-full" />
           )}

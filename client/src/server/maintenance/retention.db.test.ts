@@ -122,6 +122,21 @@ describe("deleteOrphanPhotos", () => {
     expect(deleted).toEqual({ device: [key("device", 2)], "id-doc": [key("id-doc", 11)] });
   });
 
+  it("treats a thumbnail as orphaned exactly when its main photo is", async () => {
+    await inspectionWith([key("device", 1)]);
+    const thumb = (n: number) => key("device", n).replace(".webp", "_480.webp");
+    const { store, deleted } = fakeStore({
+      device: [
+        { key: thumb(1), lastModified: OLD }, // ảnh gốc đang dùng → giữ
+        { key: thumb(2), lastModified: OLD }, // ảnh gốc không ai dùng → xóa
+        { key: "devices/2026/11/khong-hop-le_480.webp", lastModified: OLD },
+      ],
+      "id-doc": [],
+    });
+    expect(await deleteOrphanPhotos(db, store, NOW)).toBe(1);
+    expect(deleted.device).toEqual([thumb(2)]);
+  });
+
   it("stops at the per-run cap", async () => {
     const many = Array.from({ length: MAX_DELETE_PER_RUN + 50 }, (_, i) => ({ key: key("device", i + 1), lastModified: OLD }));
     const { store, deleted } = fakeStore({ device: many, "id-doc": [{ key: key("id-doc", 1), lastModified: OLD }] });

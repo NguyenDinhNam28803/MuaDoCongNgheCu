@@ -10,7 +10,7 @@ import {
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { getStorageConfig, type StorageConfig } from "./config";
-import { buildPhotoKey, isKeyOfKind, PHOTO_PREFIX, type PhotoKind } from "./keys";
+import { buildPhotoKey, isKeyOfKind, mainKeyOfThumb, PHOTO_PREFIX, type PhotoKind, thumbKeyOf } from "./keys";
 import type { PhotoStore, StoredObject } from "./store";
 
 export const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
@@ -53,24 +53,32 @@ export async function createUploadUrl(
   contentType: string,
   size: number,
   now: Date = new Date(),
-): Promise<{ key: string; url: string }> {
+  thumbSize?: number,
+): Promise<{ key: string; url: string; thumbUrl?: string }> {
   if (!(ALLOWED_IMAGE_TYPES as readonly string[]).includes(contentType)) {
     throw new StorageError("Định dạng ảnh không hỗ trợ");
   }
   if (!Number.isSafeInteger(size) || size <= 0) throw new StorageError("Ảnh không hợp lệ");
   if (size > MAX_UPLOAD_BYTES) throw new StorageError("Ảnh quá lớn");
+  if (thumbSize !== undefined) {
+    if (kind !== "device") throw new StorageError("Ảnh không hợp lệ");
+    if (!Number.isSafeInteger(thumbSize) || thumbSize <= 0 || thumbSize > MAX_UPLOAD_BYTES) throw new StorageError("Ảnh không hợp lệ");
+  }
 
   const { client, cfg } = storage();
   const key = buildPhotoKey(kind, now);
   // Ký cả Content-Length và Content-Type: kho ảnh từ chối nếu file thật lệch kích thước đã khai (giới hạn
   // MAX_UPLOAD_BYTES có hiệu lực thật, không chỉ tin con số client gửi), hoặc đổi kiểu (vd. text/html vào
   // bucket công khai). Mặc định SDK chỉ ký content-length, không ký content-type.
-  const url = await getSignedUrl(
-    client,
-    new PutObjectCommand({ Bucket: bucketFor(kind, cfg), Key: key, ContentType: contentType, ContentLength: size }),
-    { expiresIn: URL_TTL_SECONDS, signableHeaders: new Set(["content-type", "content-length"]) },
-  );
-  return { key, url };
+  const sign = (Key: string, ContentLength: number) =>
+    getSignedUrl(client, new PutObjectCommand({ Bucket: bucketFor(kind, cfg), Key, ContentType: contentType, ContentLength }), {
+      expiresIn: URL_TTL_SECONDS,
+      signableHeaders: new Set(["content-type", "content-length"]),
+    });
+  const url = await sign(key, size);
+  // Bản thu nhỏ ký cùng lúc, key suy ra từ key gốc → client không chọn được key tùy ý.
+  if (thumbSize === undefined) return { key, url };
+  return { key, url, thumbUrl: await sign(thumbKeyOf(key), thumbSize) };
 }
 
 /** URL xem ảnh riêng tư (giấy tờ), hết hạn sau 5 phút. */
@@ -88,7 +96,9 @@ export function publicUrl(key: string): string {
 }
 
 export async function objectExists(kind: PhotoKind, key: string): Promise<boolean> {
-  if (!isKeyOfKind(key, kind)) return false;
+  // Key gốc, hoặc bản thu nhỏ của một key ảnh máy hợp lệ (dùng khi kiểm định ghi hasThumbs).
+  const valid = isKeyOfKind(key, kind) || (kind === "device" && mainKeyOfThumb(key) !== null);
+  if (!valid) return false;
   const { client, cfg } = storage();
   try {
     await client.send(new HeadObjectCommand({ Bucket: bucketFor(kind, cfg), Key: key }));

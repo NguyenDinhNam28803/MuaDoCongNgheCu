@@ -8,6 +8,7 @@ import type { Db } from "../db";
 import { variantLabel } from "../catalog/products";
 import { availableForSaleWhere } from "../devices/service";
 import type { ChecklistResult } from "../inspection/templates";
+import { thumbKeyOf } from "../storage/keys";
 import { publicUrl } from "../storage/s3";
 
 export const SHOP_PAGE_SIZE = 24;
@@ -24,6 +25,8 @@ export type PublicDeviceCard = {
   batteryPct: number | null;
   listPrice: bigint | null;
   coverPhotoUrl: string | null;
+  /** Bản 480px của ảnh bìa; null với báo cáo cũ chưa có bản thu nhỏ → dùng coverPhotoUrl */
+  coverThumbUrl: string | null;
 };
 
 export type PublicDeviceDetail = PublicDeviceCard & {
@@ -69,7 +72,7 @@ const cardSelect = {
       product: { select: { name: true, brand: true, category: true } },
     },
   },
-  inspections: { orderBy: { createdAt: "desc" }, take: 1, select: { photoKeys: true } },
+  inspections: { orderBy: { createdAt: "desc" }, take: 1, select: { photoKeys: true, hasThumbs: true } },
 } as const;
 
 type CardRow = Prisma.DeviceGetPayload<{ select: typeof cardSelect }>;
@@ -77,6 +80,7 @@ type CardRow = Prisma.DeviceGetPayload<{ select: typeof cardSelect }>;
 function toCard(row: CardRow): PublicDeviceCard {
   const label = variantLabel(row.variant);
   const cover = row.inspections[0]?.photoKeys[0];
+  const thumb = cover && row.inspections[0].hasThumbs ? publicUrl(thumbKeyOf(cover)) : null;
   return {
     id: row.id,
     slug: deviceSlug(row.variant.product.name, label),
@@ -89,6 +93,7 @@ function toCard(row: CardRow): PublicDeviceCard {
     batteryPct: row.batteryPct,
     listPrice: row.listPrice,
     coverPhotoUrl: cover ? publicUrl(cover) : null,
+    coverThumbUrl: thumb,
   };
 }
 
@@ -160,7 +165,7 @@ export async function getPublicDevice(db: Db, deviceId: string, now: Date = new 
       inspections: {
         orderBy: { createdAt: "desc" },
         take: 1,
-        select: { photoKeys: true, createdAt: true, templateVersion: true, checklist: true, replacedParts: true },
+        select: { photoKeys: true, hasThumbs: true, createdAt: true, templateVersion: true, checklist: true, replacedParts: true },
       },
     },
   });

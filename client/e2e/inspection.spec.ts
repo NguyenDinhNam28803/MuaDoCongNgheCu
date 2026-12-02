@@ -70,6 +70,13 @@ test("nhân viên kiểm định máy cũ và đưa lên kệ", async ({ page })
   // Lên kệ xong là hiện ngay trên website (action gọi updateTag("devices")).
   await page.goto("/may");
   await expect(page.getByRole("link", { name: /iPhone 13/ })).toBeVisible();
+
+  // Trình duyệt đã nén + tải thêm bản 480px → lưới dùng srcset, và bản nhỏ thật sự nằm trên kho ảnh.
+  const img = page.getByRole("img", { name: /iPhone 13/ });
+  const srcset = await img.getAttribute("srcset");
+  expect(srcset).toMatch(/_480\.webp 480w, .*\.webp 1600w$/);
+  const thumbUrl = srcset!.split(" ")[0];
+  expect((await page.request.get(thumbUrl)).status()).toBe(200);
 });
 
 test("máy khóa tài khoản: không lên kệ được, chỉ loại bỏ", async ({ page }) => {

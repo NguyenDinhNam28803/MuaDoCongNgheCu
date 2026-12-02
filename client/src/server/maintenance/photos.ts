@@ -6,9 +6,10 @@
 // 1. key đúng định dạng do hệ thống sinh (isKeyOfKind) → không đụng file lạ ai đó để trong bucket;
 // 2. cũ hơn GRACE_HOURS (presigned URL sống 5 phút, form gửi trong vài phút → 48 giờ là dư);
 // 3. không bản ghi nào trong DB tham chiếu (kiểm tra trên DB ngay trước khi xóa, theo lô).
+// Bản thu nhỏ (`..._480.webp`) không có trong DB: nó mồ côi khi ảnh gốc của nó mồ côi.
 // Mỗi lần chạy xóa tối đa MAX_DELETE_PER_RUN ảnh: nếu có lỗi logic, thiệt hại bị chặn ở mức nhỏ.
 import type { Db } from "../db";
-import { isKeyOfKind, type PhotoKind } from "../storage/keys";
+import { isKeyOfKind, mainKeyOfThumb, type PhotoKind } from "../storage/keys";
 import type { PhotoStore } from "../storage/store";
 
 export const ORPHAN_GRACE_HOURS = 48;
@@ -29,19 +30,25 @@ export async function deleteOrphanPhotos(db: Db, store: PhotoStore, now: Date = 
   const cutoff = now.getTime() - ORPHAN_GRACE_HOURS * 3_600_000;
   let deleted = 0;
   for (const kind of ["device", "id-doc"] as PhotoKind[]) {
-    let batch: string[] = [];
+    // Cặp [key trên kho, key gốc dùng để tra DB]
+    let batch: [string, string][] = [];
     const flush = async () => {
       if (batch.length === 0) return;
-      const used = await referencedKeys(db, kind, batch);
-      const orphans = batch.filter((k) => !used.has(k)).slice(0, MAX_DELETE_PER_RUN - deleted);
+      const used = await referencedKeys(db, kind, [...new Set(batch.map(([, ref]) => ref))]);
+      const orphans = batch
+        .filter(([, ref]) => !used.has(ref))
+        .map(([k]) => k)
+        .slice(0, MAX_DELETE_PER_RUN - deleted);
       if (orphans.length) await store.delete(kind, orphans);
       deleted += orphans.length;
       batch = [];
     };
     for await (const o of store.list(kind)) {
       if (deleted >= MAX_DELETE_PER_RUN) return deleted;
-      if (o.lastModified.getTime() >= cutoff || !isKeyOfKind(o.key, kind)) continue;
-      batch.push(o.key);
+      if (o.lastModified.getTime() >= cutoff) continue;
+      const ref = isKeyOfKind(o.key, kind) ? o.key : kind === "device" ? mainKeyOfThumb(o.key) : null;
+      if (!ref) continue;
+      batch.push([o.key, ref]);
       if (batch.length >= CHECK_BATCH) await flush();
     }
     await flush();

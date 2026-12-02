@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, Check, Headphones, Laptop, Search, Smartphone, Tablet, Watch } from "lucide-react";
-import { conditionBadges, deviceHref, PhotoPlaceholder } from "@/components/shop/device-card";
+import { conditionBadges, coverImgProps, deviceHref, PhotoPlaceholder } from "@/components/shop/device-card";
 import { DeviceStory } from "@/components/shop/device-story";
 import { Hero3D } from "@/components/shop/hero-3d";
 import { TradeInEstimator } from "@/components/shop/trade-in-estimator";
@@ -43,7 +43,12 @@ function BentoCard({ d, big }: { d: PublicDeviceCard; big?: boolean }) {
     >
       {d.coverPhotoUrl ? (
         // eslint-disable-next-line @next/next/no-img-element -- ảnh thật từ kho R2/S3
-        <img src={d.coverPhotoUrl} alt="" loading="lazy" className="absolute inset-0 size-full object-cover transition duration-500 group-hover:scale-105" />
+        <img
+          {...coverImgProps(d, big ? "(min-width: 640px) 50vw, 100vw" : "(min-width: 640px) 25vw, 50vw")}
+          alt=""
+          loading="lazy"
+          className="absolute inset-0 size-full object-cover transition duration-500 group-hover:scale-105"
+        />
       ) : (
         <PhotoPlaceholder className="absolute inset-0" />
       )}

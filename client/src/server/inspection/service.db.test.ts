@@ -111,6 +111,17 @@ describe("submitInspection", () => {
     expect(await db.inspectionReport.count()).toBe(0);
   });
 
+  it("records whether every photo has a thumbnail; a missing thumbnail does not block the report", async () => {
+    const d = await device();
+    const onlyMain = { objectExists: async (_kind: string, key: string) => !key.endsWith("_480.webp") };
+    await submitInspection(db, staff, d.id, input(), onlyMain);
+    expect((await db.inspectionReport.findFirstOrThrow({ where: { deviceId: d.id } })).hasThumbs).toBe(false);
+
+    const d2 = await db.device.create({ data: { variantId, imei: "356938035643809", condition: "USED", costPrice: 1n, status: "INSPECTING" } });
+    await submitInspection(db, staff, d2.id, input({ photoKeys: [5, 6, 7, 8].map(photo) }), deps);
+    expect((await db.inspectionReport.findFirstOrThrow({ where: { deviceId: d2.id } })).hasThumbs).toBe(true);
+  });
+
   it("rejects photos that never finished uploading", async () => {
     const d = await device();
     await expect(submitInspection(db, staff, d.id, input(), { objectExists: async () => false })).rejects.toThrow(
@@ -210,6 +221,9 @@ describe("finishRefurbish", () => {
     const after = await db.device.findUniqueOrThrow({ where: { id: d.id }, include: { costs: true } });
     expect(after).toMatchObject({ status: "LISTED", isRefurbished: true, listPrice: 9_500_000n, batteryPct: 100 });
     expect(after.costs).toEqual([expect.objectContaining({ type: "REFURBISH", amount: 800_000n, note: "Thay pin" })]);
+    // Báo cáo sau tân trang dùng lại ảnh cũ → giữ cờ bản thu nhỏ.
+    const reports = await db.inspectionReport.findMany({ where: { deviceId: d.id } });
+    expect(reports.map((r) => r.hasThumbs)).toEqual([true, true]);
   });
 
   it("needs a positive list price", async () => {

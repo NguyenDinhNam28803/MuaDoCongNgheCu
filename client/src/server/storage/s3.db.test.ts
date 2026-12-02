@@ -48,3 +48,16 @@ describe("s3PhotoStore (job dọn dẹp)", () => {
     await expect(store.delete("id-doc", keys)).resolves.toBeUndefined();
   });
 });
+
+describe("thumbnail upload", () => {
+  it("uploads the thumbnail to the derived public key with the presigned URL", async () => {
+    const { key, url, thumbUrl } = await createUploadUrl("device", "image/webp", webp.byteLength, new Date(), webp.byteLength);
+    for (const u of [url, thumbUrl!]) {
+      expect((await fetch(u, { method: "PUT", body: webp, headers: { "Content-Type": "image/webp" } })).ok).toBe(true);
+    }
+    expect((await fetch(publicUrl(key.replace(".webp", "_480.webp")))).status).toBe(200);
+    // objectExists (kiểm định dùng để ghi hasThumbs) phải nhận key bản thu nhỏ.
+    expect(await objectExists("device", key.replace(".webp", "_480.webp"))).toBe(true);
+    expect(await objectExists("id-doc", key.replace(".webp", "_480.webp"))).toBe(false);
+  });
+});

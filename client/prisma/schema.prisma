@@ -277,6 +277,8 @@ model InspectionReport {
   replacedParts   String[]
   /// Key ảnh trên object storage (R2/S3), 4–6 ảnh
   photoKeys       String[]
+  /// Mọi ảnh đều có bản thu nhỏ (thumbKeyOf) — báo cáo trước khi có tính năng này là false
+  hasThumbs       Boolean  @default(false)
   /// Bắt buộc false để được lên kệ (iCloud/Google/MDM)
   accountLocked   Boolean
   /// Bắt buộc true để được lên kệ

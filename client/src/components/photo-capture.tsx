@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { requestUploadAction } from "@/app/admin/(protected)/upload-actions";
+import { FULL_WIDTH, THUMB_WIDTH } from "@/lib/photo-sizes";
 import type { PhotoKind } from "@/server/storage/keys";
 
 type Status = { state: "idle" } | { state: "uploading" } | { state: "done"; key: string } | { state: "error"; message: string };
@@ -48,7 +49,7 @@ export function PhotoCapture({
       // luồng chính mất vài trăm ms, trong lúc đó giao diện đang hiện "đang tải ảnh".
       const { default: imageCompression } = await import("browser-image-compression");
       const compressed = await imageCompression(file, {
-        maxWidthOrHeight: 1600,
+        maxWidthOrHeight: FULL_WIDTH,
         fileType: "image/webp",
         initialQuality: 0.8,
         maxSizeMB: 0.5,
@@ -58,14 +59,25 @@ export function PhotoCapture({
         if (old) URL.revokeObjectURL(old);
         return URL.createObjectURL(compressed);
       });
-      const grant = await requestUploadAction(kind, "image/webp", compressed.size);
+      // Ảnh máy lên website: thêm bản 480px cho lưới sản phẩm (điện thoại tải ~40KB thay vì ~300KB mỗi ô).
+      // Nén từ ảnh đã nén nên rất nhanh. Giấy tờ người bán không cần (không bao giờ hiện công khai).
+      const thumb =
+        kind === "device"
+          ? await imageCompression(compressed, {
+              maxWidthOrHeight: THUMB_WIDTH,
+              fileType: "image/webp",
+              initialQuality: 0.75,
+              maxSizeMB: 0.1,
+              useWebWorker: false,
+            })
+          : null;
+      const grant = await requestUploadAction(kind, "image/webp", compressed.size, thumb?.size);
       if ("error" in grant) throw new Error(grant.error);
-      const res = await fetch(grant.url, {
-        method: "PUT",
-        body: compressed,
-        headers: { "Content-Type": "image/webp" },
-      });
+      const put = (url: string, body: Blob) => fetch(url, { method: "PUT", body, headers: { "Content-Type": "image/webp" } });
+      const [res, thumbRes] = await Promise.all([put(grant.url, compressed), thumb && grant.thumbUrl ? put(grant.thumbUrl, thumb) : null]);
       if (!res.ok) throw new Error("Tải ảnh lên thất bại");
+      // Bản thu nhỏ lỗi không chặn: server thấy thiếu thì website dùng ảnh gốc.
+      if (thumbRes && !thumbRes.ok) console.warn("Tải ảnh thu nhỏ thất bại", thumbRes.status);
       setStatus({ state: "done", key: grant.key });
     } catch (e) {
       setStatus({ state: "error", message: e instanceof Error ? e.message : "Tải ảnh lên thất bại" });

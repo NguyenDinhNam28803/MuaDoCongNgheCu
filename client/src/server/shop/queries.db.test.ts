@@ -92,8 +92,30 @@ describe("listPublicDevices", () => {
       batteryPct: 90,
       listPrice: 9_000_000n,
       coverPhotoUrl: `http://localhost:8333/muaban-public/${photo(1)}`,
+      coverThumbUrl: null, // báo cáo không có bản thu nhỏ → website dùng ảnh gốc
     });
     expect(items[0].slug).toBe("iphone-13-128gb-xanh");
+  });
+
+  it("offers the 480px cover thumbnail when the latest report has thumbnails", async () => {
+    const d = await listed(iphone);
+    await db.inspectionReport.create({
+      data: {
+        deviceId: d.id,
+        inspectorId,
+        templateVersion: 1,
+        checklist: [],
+        photoKeys: [photo(3)],
+        hasThumbs: true,
+        accountLocked: false,
+        dataWiped: true,
+        passed: true,
+        createdAt: new Date(Date.now() + 60_000), // mới hơn báo cáo của listed() (tạo theo giờ thật)
+      },
+    });
+    const [item] = (await listPublicDevices(db, {}, NOW)).items;
+    expect(item.coverPhotoUrl).toBe(`http://localhost:8333/muaban-public/${photo(3)}`);
+    expect(item.coverThumbUrl).toBe(`http://localhost:8333/muaban-public/${photo(3).replace(".webp", "_480.webp")}`);
   });
 
   it("filters by category, condition, grade and price range", async () => {
