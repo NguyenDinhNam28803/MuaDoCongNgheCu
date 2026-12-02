@@ -7,6 +7,7 @@ import { prisma } from "@/server/db";
 import { authenticate } from "@/server/auth/login";
 import { createSession, revokeSession } from "@/server/auth/session";
 import { safeNextPath } from "@/lib/auth/safe-next";
+import { clientIp } from "@/lib/client-ip";
 import { clearSessionCookie, readSessionCookie, setSessionCookie } from "@/lib/auth/session-cookie";
 
 export type LoginState = { error?: string };
@@ -26,16 +27,6 @@ async function nextFromReferer(): Promise<string | undefined> {
   } catch {
     return undefined;
   }
-}
-
-/**
- * IP người gửi từ proxy phía trước (Vercel/Cloudflare đặt X-Forwarded-For). Khi tự host không có proxy tin cậy,
- * header này giả mạo được — khóa theo SĐT trên mọi IP (LOGIN_MAX_FAILURES_ANY_IP) vẫn chặn dò mật khẩu.
- */
-async function clientIp(): Promise<string | null> {
-  const h = await headers();
-  const ip = h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip")?.trim();
-  return ip ? ip.slice(0, 64) : null;
 }
 
 const INVALID ="Số điện thoại hoặc mật khẩu không đúng";

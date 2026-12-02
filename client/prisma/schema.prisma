@@ -130,6 +130,16 @@ model Session {
 }
 
 /// Nhật ký đăng nhập để khóa tạm khi sai mật khẩu nhiều lần.
+/// Giới hạn tần suất dùng chung (đặt hàng online…): mỗi lần gọi ghi một dòng, đếm theo key trong cửa sổ thời gian.
+/// Cron dọn dòng cũ hơn 30 ngày.
+model RateLimitHit {
+  id        String   @id @default(cuid())
+  key       String
+  createdAt DateTime @default(now())
+
+  @@index([key, createdAt])
+}
+
 model LoginAttempt {
   id        String   @id @default(cuid())
   phone     String

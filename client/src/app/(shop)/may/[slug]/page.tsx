@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
 import { Suspense } from "react";
-import { AlertTriangle, Check, ChevronDown, MessageCircle, Phone } from "lucide-react";
+import { AlertTriangle, CalendarCheck, Check, ChevronDown, MessageCircle, Phone } from "lucide-react";
 import { VerifiedStamp } from "@/components/brand/logo";
 import { conditionBadges, DeviceGrid, deviceHref, PhotoPlaceholder } from "@/components/shop/device-card";
 import { buttonVariants } from "@/components/ui/button";
@@ -132,6 +132,11 @@ async function DeviceView({ params }: { params: PageProps<"/may/[slug]">["params
               {d.regionCode && <span className="rounded-full bg-muted px-3 py-1 font-mono text-[13px]">{d.regionCode}</span>}
             </div>
             <p className="pt-1 text-3xl font-extrabold text-brand">{formatVnd(d.listPrice)}</p>
+            {d.status === "available" && (
+              <Link href={`/dat-hang/${d.id}`} className={buttonVariants({ className: "mt-1 h-12 gap-2 rounded-xl bg-brand text-base text-white hover:bg-brand/90" })}>
+                <CalendarCheck className="size-4" aria-hidden /> Đặt giữ máy — trả tiền khi nhận
+              </Link>
+            )}
             {d.status === "reserved" && (
               <p className="rounded-xl bg-warn-soft px-3.5 py-2.5 text-sm text-warn-ink">Đang có khách giữ máy — liên hệ để xếp hàng chờ.</p>
             )}

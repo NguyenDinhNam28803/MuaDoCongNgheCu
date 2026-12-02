@@ -6,6 +6,8 @@
 // không cho nhúng iframe, không plugin, ảnh/kết nối chỉ tới đúng các host kho ảnh S3.
 // CSP chỉ bật ở production: dev server cần eval + websocket cho hot reload.
 
+import { VIETQR_ORIGIN } from "../server/orders/vietqr";
+
 type Env = Partial<Record<string, string | undefined>>;
 
 function origin(url: string | undefined): string | null {
@@ -48,7 +50,8 @@ export function contentSecurityPolicy(env: Env): string {
     "default-src 'self'",
     "script-src 'self' 'unsafe-inline'",
     "style-src 'self' 'unsafe-inline'",
-    `img-src 'self' data: blob: ${storage}`.trim(),
+    // Ảnh mã VietQR trên trang đơn của khách tải thẳng từ img.vietqr.io.
+    `img-src 'self' data: blob: ${storage} ${VIETQR_ORIGIN}`.replace(/\s+/g, " "),
     "font-src 'self' data:",
     `connect-src 'self' ${storage}`.trim(),
     "media-src 'self' blob:",

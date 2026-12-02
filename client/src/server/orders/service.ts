@@ -11,7 +11,7 @@ import type { SessionUser } from "../auth/session";
 import { isUniqueViolation } from "../db-errors";
 import { openCycleId } from "../devices/cycles";
 import { DeviceConflictError } from "../devices/errors";
-import { reserveDeviceInTx, transitionInTx, type Tx } from "../devices/service";
+import { releaseStaleHoldInTx, reserveDeviceInTx, transitionInTx, type Tx } from "../devices/service";
 import { getShopInfo, type ShopInfo } from "../shop/settings";
 import { OrderRuleError } from "./errors";
 
@@ -20,6 +20,8 @@ export const MAX_ACCESSORY_LINES = 20;
 export const MAX_ACCESSORY_QTY = 100;
 /** Chủ shop xác nhận đơn online → giữ máy thêm từng ấy giờ (đủ thời gian giao hàng / khách tới lấy). */
 export const CONFIRMED_HOLD_HOURS = 72;
+/** Đơn online chờ xác nhận tối đa mỗi SĐT. */
+export const MAX_PENDING_PER_PHONE = 2;
 
 const DAY_MS = 86_400_000;
 const fail = (m: string): never => {
@@ -89,23 +91,6 @@ async function mapRace<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 // ───────────── Các bước bán dùng chung ─────────────
-
-/**
- * Hết hạn giữ máy được xử lý "lười": máy RESERVED quá hạn được coi như đang bán. Khi máy đó được bán/giữ cho khách
- * khác mà cron chưa kịp dọn, đơn cũ vẫn đang ôm dòng đơn của máy → hủy đơn cũ ngay trong giao dịch này.
- */
-async function releaseStaleHoldInTx(tx: Tx, staleOrderId: string, now: Date): Promise<void> {
-  const { count } = await tx.order.updateMany({
-    where: { id: staleOrderId, status: { in: ["PENDING", "CONFIRMED"] } },
-    data: { status: "CANCELLED", cancelReason: "Hết thời gian giữ máy" },
-  });
-  await tx.orderItem.updateMany({ where: { orderId: staleOrderId, releasedAt: null }, data: { releasedAt: now } });
-  if (count > 0) {
-    await tx.orderEvent.create({
-      data: { orderId: staleOrderId, toStatus: "CANCELLED", reason: "Hết thời gian giữ máy, máy đã bán/giữ cho khách khác" },
-    });
-  }
-}
 
 type SoldSnapshot = { listPrice: bigint; condition: Condition; reportId: string | null; cycleId: string };
 
@@ -301,6 +286,14 @@ export async function createOnlineOrder(
   if (note && note.length > 500) fail("Ghi chú tối đa 500 ký tự");
   const shop = await getShopInfo(db);
   const holdUntil = new Date(now.getTime() + shop.holdMinutes * 60_000);
+  // Chống một người giữ hết máy: đơn chờ còn hạn của cùng SĐT. Kiểm tra mềm (ngoài khóa) là đủ — mục tiêu là
+  // chặn lạm dụng, không phải bất biến tiền/hàng.
+  const pending = await db.order.count({
+    where: { customerPhone: who.customerPhone, status: "PENDING", holdUntil: { gt: now } },
+  });
+  if (pending >= MAX_PENDING_PER_PHONE) {
+    fail("Số điện thoại này đang có đơn chờ xác nhận. Vui lòng gọi cửa hàng hoặc chờ đơn cũ được xử lý.");
+  }
 
   return mapRace(() =>
     db.$transaction(async (tx) => {

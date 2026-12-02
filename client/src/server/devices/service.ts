@@ -130,20 +130,39 @@ export async function reserveDeviceInTx(tx: Tx, input: ReserveInput): Promise<{ 
 }
 
 /** Cron dọn dẹp: đưa máy giữ quá hạn về LISTED. Trả về số máy đã dọn. */
+/**
+ * Hết hạn giữ máy được xử lý "lười": máy RESERVED quá hạn được coi như đang bán. Khi máy đó được bán/giữ cho khách
+ * khác (hoặc cron thả máy), đơn cũ vẫn đang ôm dòng đơn của máy → hủy đơn cũ ngay trong giao dịch này,
+ * nếu không ràng buộc "một máy chỉ ở một dòng đơn còn hiệu lực" sẽ chặn mọi lần bán sau.
+ */
+export async function releaseStaleHoldInTx(tx: Tx, staleOrderId: string, now: Date): Promise<void> {
+  const { count } = await tx.order.updateMany({
+    where: { id: staleOrderId, status: { in: ["PENDING", "CONFIRMED"] } },
+    data: { status: "CANCELLED", cancelReason: "Hết thời gian giữ máy" },
+  });
+  await tx.orderItem.updateMany({ where: { orderId: staleOrderId, releasedAt: null }, data: { releasedAt: now } });
+  if (count > 0) {
+    await tx.orderEvent.create({
+      data: { orderId: staleOrderId, toStatus: "CANCELLED", reason: "Hết thời gian giữ máy, máy đã được thả" },
+    });
+  }
+}
+
 export async function releaseExpiredReservations(db: Db, now = new Date()): Promise<number> {
   const expired = await db.device.findMany({
     where: { status: "RESERVED", reservedUntil: { lt: now } },
-    select: { id: true },
+    select: { id: true, reservedOrderId: true },
   });
 
   let released = 0;
-  for (const { id } of expired) {
+  for (const { id, reservedOrderId } of expired) {
     await db.$transaction(async (tx) => {
       const { count } = await tx.device.updateMany({
         where: { id, status: "RESERVED", reservedUntil: { lt: now } },
         data: { status: "LISTED", reservedUntil: null, reservedOrderId: null, version: { increment: 1 } },
       });
       if (count === 0) return; // đã được bán / gia hạn trong lúc dọn
+      if (reservedOrderId) await releaseStaleHoldInTx(tx, reservedOrderId, now);
       await tx.deviceEvent.create({
         data: { deviceId: id, fromStatus: "RESERVED", toStatus: "LISTED", reason: "Hết hạn giữ máy" },
       });

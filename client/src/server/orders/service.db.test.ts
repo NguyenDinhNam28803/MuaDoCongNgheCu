@@ -224,6 +224,16 @@ describe("online order lifecycle", () => {
     expect((await db.device.findUniqueOrThrow({ where: { id: d.id } })).status).toBe("LISTED");
   });
 
+  it("one phone number holds at most 2 pending orders at a time", async () => {
+    const [a, b, c] = await Promise.all([listed(), listed(), listed()]);
+    await createOnlineOrder(db, online(a.id), { now: NOW });
+    await createOnlineOrder(db, online(b.id), { now: NOW });
+    await expect(createOnlineOrder(db, online(c.id), { now: NOW })).rejects.toThrow(/đang có đơn chờ xác nhận/);
+    expect((await db.device.findUniqueOrThrow({ where: { id: c.id } })).status).toBe("LISTED");
+    // Đơn cũ hết hạn giữ thì không tính nữa.
+    await expect(createOnlineOrder(db, online(c.id), { now: new Date(NOW.getTime() + 121 * MIN) })).resolves.toBeTruthy();
+  });
+
   it("validates customer input", async () => {
     const d = await listed();
     await expect(createOnlineOrder(db, online(d.id, { customerPhone: "123" }), { now: NOW })).rejects.toThrow(

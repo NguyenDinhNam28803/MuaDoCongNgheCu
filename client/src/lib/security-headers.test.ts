@@ -41,7 +41,10 @@ describe("storageOrigins", () => {
 describe("contentSecurityPolicy", () => {
   it("cho phép ảnh và PUT tới kho ảnh, chặn nhúng iframe", () => {
     const csp = contentSecurityPolicy(r2);
-    expect(csp).toContain("img-src 'self' data: blob: https://img.example.vn");
+    const imgSrc = csp.split("; ").find((d) => d.startsWith("img-src"));
+    expect(imgSrc).toMatch(/^img-src 'self' data: blob: https:\/\/img\.example\.vn /);
+    expect(imgSrc?.endsWith(" https://img.vietqr.io")).toBe(true); // ảnh QR trên trang đơn của khách
+    expect(csp).not.toMatch(/connect-src[^;]*vietqr/);
     expect(csp).toContain("connect-src 'self' https://img.example.vn https://acc123.r2.cloudflarestorage.com");
     expect(csp).toContain("frame-ancestors 'none'");
     expect(csp).toContain("object-src 'none'");

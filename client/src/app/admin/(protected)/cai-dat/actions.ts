@@ -12,8 +12,12 @@ export type FormState = { error?: string; ok?: boolean; values?: FormValues };
 export async function saveShopInfoAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const actor = await requirePermission("user.manage");
   const text = (k: string) => String(fd.get(k) ?? "");
-  const daysRaw = text("warrantyUsedDays").trim();
-  const days = daysRaw === "" ? Number.NaN : Number(daysRaw);
+  // Ô số để trống / không phải số → -1 để service báo lỗi theo đúng trường.
+  const num = (k: string) => {
+    const raw = text(k).trim();
+    const n = raw === "" ? Number.NaN : Number(raw);
+    return Number.isFinite(n) ? n : -1;
+  };
   try {
     await saveShopInfo(prisma, actor, {
       name: text("name"),
@@ -21,9 +25,15 @@ export async function saveShopInfoAction(_prev: FormState, fd: FormData): Promis
       zalo: text("zalo"),
       address: text("address"),
       hours: text("hours"),
-      warrantyUsedDays: Number.isFinite(days) ? days : -1,
+      warrantyUsedDays: num("warrantyUsedDays"),
       warrantyText: text("warrantyText"),
       returnText: text("returnText"),
+      warrantyNewMonths: num("warrantyNewMonths"),
+      holdMinutes: num("holdMinutes"),
+      staleDays: num("staleDays"),
+      bankBin: text("bankBin"),
+      bankAccountNo: text("bankAccountNo"),
+      bankAccountName: text("bankAccountName"),
     });
   } catch (e) {
     if (e instanceof ShopSettingError || e instanceof ForbiddenError) return { error: e.message, values: formValues(fd) };
