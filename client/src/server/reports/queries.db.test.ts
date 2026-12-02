@@ -104,13 +104,14 @@ describe("soldDevicesInMonth", () => {
     const win = await device(6_000_000n, 9_000_000n, 500_000n, new Date(NOW.getTime() - 20 * DAY));
     const loss = await device(8_000_000n, 7_500_000n);
     await sell([win.id, loss.id], NOW);
-    const rows = await soldDevicesInMonth(db, owner, "2026-12");
+    const { rows, truncated } = await soldDevicesInMonth(db, owner, "2026-12");
+    expect(truncated).toBe(false);
     expect(rows.map((r) => [r.profit, r.cost])).toEqual([
       [-500_000n, 8_000_000n],
       [2_500_000n, 6_500_000n],
     ]);
     expect(rows[1].daysInStock).toBe(20);
-    expect(await soldDevicesInMonth(db, owner, "2026-11")).toEqual([]);
+    expect(await soldDevicesInMonth(db, owner, "2026-11")).toEqual({ rows: [], truncated: false });
   });
 });
 

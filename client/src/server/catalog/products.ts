@@ -289,9 +289,9 @@ export type VariantSearchResult = {
 export async function searchVariants(
   db: Db,
   q: string,
-  opts: { serializedOnly?: boolean } = {},
+  opts: { serializedOnly?: boolean; accessoryOnly?: boolean } = {},
 ): Promise<VariantSearchResult[]> {
-  const ids = await matchingVariantIds(db, q, { serializedOnly: opts.serializedOnly, visibleOnly: true });
+  const ids = await matchingVariantIds(db, q, { ...opts, visibleOnly: true });
   if (ids.length === 0) return [];
   const rows = await db.productVariant.findMany({
     where: { id: { in: ids } },

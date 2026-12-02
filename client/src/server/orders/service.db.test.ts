@@ -206,6 +206,27 @@ describe("online order lifecycle", () => {
     expect(await createOnlineOrder(db, online(d.id, { customerPhone: "0922222222" }), { now: NOW })).toBeTruthy();
   });
 
+  it("cancelling an order already paid records the refund (paymentStatus REFUNDED + event)", async () => {
+    const d = await listed();
+    const r = await createOnlineOrder(db, online(d.id, { paymentMethod: "BANK_TRANSFER" }), { now: NOW });
+    const order = await db.order.findUniqueOrThrow({ where: { code: r.code } });
+    await markPaid(db, staff, order.id, { now: NOW });
+    await cancelOrder(db, staff, order.id, "Hết hàng phụ kiện kèm", { now: NOW });
+    const after = await db.order.findUniqueOrThrow({ where: { id: order.id }, include: { events: { orderBy: { createdAt: "asc" } } } });
+    expect(after).toMatchObject({ status: "CANCELLED", paymentStatus: "REFUNDED" });
+    expect(after.events.at(-1)?.reason).toMatch(/hoàn tiền/i);
+  });
+
+  it("a hold is still valid at exactly holdUntil, for both counter and web (same rule as the website listing)", async () => {
+    const d = await listed();
+    const r = await createOnlineOrder(db, online(d.id), { now: NOW });
+    const at = (await db.order.findUniqueOrThrow({ where: { code: r.code } })).holdUntil!;
+    await expect(counterSale(db, staff, counter([d.id]), { now: at })).rejects.toThrow(err("Máy đang được giữ cho khách khác"));
+    await expect(createOnlineOrder(db, online(d.id, { customerPhone: "0922222222" }), { now: at })).rejects.toBeInstanceOf(OrderRuleError);
+    // Một mili giây sau là hết hạn.
+    expect(await counterSale(db, staff, counter([d.id]), { now: new Date(at.getTime() + 1) })).toBeTruthy();
+  });
+
   it("an expired hold can be sold to someone else; the stale order is cancelled in the same transaction", async () => {
     const d = await listed();
     const r = await createOnlineOrder(db, online(d.id), { now: NOW });
@@ -214,6 +235,17 @@ describe("online order lifecycle", () => {
     const stale = await db.order.findUniqueOrThrow({ where: { code: r.code } });
     expect(stale).toMatchObject({ status: "CANCELLED", cancelReason: "Hết thời gian giữ máy" });
     await expect(completeOrder(db, staff, stale.id, { now: later })).rejects.toBeInstanceOf(OrderRuleError);
+  });
+
+  it("a paid order whose hold lapsed is cancelled but stays PAID with a refund-needed reason", async () => {
+    const d = await listed();
+    const r = await createOnlineOrder(db, online(d.id, { paymentMethod: "BANK_TRANSFER" }), { now: NOW });
+    const order = await db.order.findUniqueOrThrow({ where: { code: r.code } });
+    await markPaid(db, staff, order.id, { now: NOW });
+    await counterSale(db, staff, counter([d.id]), { now: new Date(NOW.getTime() + 3 * 3_600_000) });
+    const stale = await db.order.findUniqueOrThrow({ where: { id: order.id } });
+    expect(stale).toMatchObject({ status: "CANCELLED", paymentStatus: "PAID" });
+    expect(stale.cancelReason).toMatch(/cần hoàn tiền/);
   });
 
   it("cron expires overdue pending orders and frees their devices", async () => {
@@ -253,6 +285,8 @@ describe("returnDevice", () => {
     expect((await db.device.findUniqueOrThrow({ where: { id: d.id } })).status).toBe("RETURNED");
     const item = await db.orderItem.findFirstOrThrow({ where: { orderId: r.orderId } });
     expect(item.returnedAt).not.toBeNull();
+    // Máy đã trả thì bảo hành chấm dứt tại thời điểm trả.
+    expect((await db.warranty.findFirstOrThrow({ where: { orderId: r.orderId } })).endsAt).toEqual(NOW);
     await expect(returnDevice(db, staff, r.orderId, d.id, "lần 2", { now: NOW })).rejects.toBeInstanceOf(OrderRuleError);
 
     // Sau kiểm định lại, máy lên kệ và bán được lần nữa (ràng buộc một dòng đơn còn hiệu lực không chặn).

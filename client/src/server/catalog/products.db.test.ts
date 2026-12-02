@@ -196,6 +196,25 @@ describe("searchVariants", () => {
     expect(await searchVariants(db, "kinh cuong luc", { serializedOnly: true })).toHaveLength(0);
   });
 
+  it("accessoryOnly filters before the 20-result cap (many phone variants share the query)", async () => {
+    const { productId } = await makeIphone();
+    for (let i = 0; i < 22; i++) await addVariant(db, TEST_OWNER, productId, phoneVariant({ color: `Màu ${i}` }));
+    await createProduct(db, TEST_OWNER, {
+      name: "Ốp lưng iPhone",
+      brand: "OEM",
+      category: "ACCESSORY",
+      firstVariant: { isSerialized: false, referencePrice: null, newPrice: 250_000n },
+    });
+    await createProduct(db, TEST_OWNER, {
+      name: "Ốp viền iPhone chưa có giá",
+      brand: "OEM",
+      category: "ACCESSORY",
+      firstVariant: { isSerialized: false, referencePrice: null, newPrice: null },
+    });
+    expect((await searchVariants(db, "iphone")).some((v) => !v.isSerialized)).toBe(false);
+    expect((await searchVariants(db, "iphone", { accessoryOnly: true })).map((v) => v.productName)).toEqual(["Ốp lưng iPhone"]);
+  });
+
   it("hides archived products", async () => {
     const { productId } = await makeIphone();
     await setArchived(db, TEST_OWNER, { productId }, true);

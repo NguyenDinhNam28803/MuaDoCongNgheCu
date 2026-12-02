@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createUser, resetDb, testDb as db } from "../../../test/db";
 import type { SessionUser } from "../auth/session";
 import { confirmOrder, counterSale, createOnlineOrder } from "../orders/service";
-import { consumeRateLimit } from "../rate-limit";
+import { consumeRateLimit, isRateLimited, recordRateLimitHit } from "../rate-limit";
 import { runCleanup } from "./cleanup";
 
 beforeEach(resetDb);
@@ -89,5 +89,17 @@ describe("consumeRateLimit", () => {
     expect(await consumeRateLimit(db, "ip:2", rule, NOW)).toBe(true);
     expect(await db.rateLimitHit.count({ where: { key: "ip:1" } })).toBe(2);
     expect(await consumeRateLimit(db, "ip:1", rule, new Date(NOW.getTime() + HOUR + 1))).toBe(true);
+  });
+});
+
+describe("isRateLimited / recordRateLimitHit", () => {
+  it("checking alone never uses quota; only recorded hits count", async () => {
+    const rule = { limit: 2, windowMs: HOUR };
+    for (let i = 0; i < 5; i++) expect(await isRateLimited(db, "order:ip:1", rule, NOW)).toBe(false);
+    await recordRateLimitHit(db, "order:ip:1", NOW);
+    expect(await isRateLimited(db, "order:ip:1", rule, NOW)).toBe(false);
+    await recordRateLimitHit(db, "order:ip:1", NOW);
+    expect(await isRateLimited(db, "order:ip:1", rule, NOW)).toBe(true);
+    expect(await isRateLimited(db, "order:ip:1", rule, new Date(NOW.getTime() + HOUR + 1))).toBe(false);
   });
 });

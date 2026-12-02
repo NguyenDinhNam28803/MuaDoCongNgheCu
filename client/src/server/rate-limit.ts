@@ -5,11 +5,20 @@ import type { Db } from "./db";
 
 export type RateLimit = { limit: number; windowMs: number };
 
-/** Ghi nhận một lần gọi nếu còn hạn mức. Trả về false (và không ghi) khi đã vượt. */
-export async function consumeRateLimit(db: Db, key: string, rule: RateLimit, now: Date = new Date()): Promise<boolean> {
+/** Đã dùng hết hạn mức trong cửa sổ thời gian chưa (chỉ đọc). */
+export async function isRateLimited(db: Db, key: string, rule: RateLimit, now: Date = new Date()): Promise<boolean> {
   const since = new Date(now.getTime() - rule.windowMs);
-  const used = await db.rateLimitHit.count({ where: { key, createdAt: { gt: since } } });
-  if (used >= rule.limit) return false;
+  return (await db.rateLimitHit.count({ where: { key, createdAt: { gt: since } } })) >= rule.limit;
+}
+
+/** Ghi một lần dùng. Tách khỏi bước kiểm tra để chỉ tính những lần THÀNH CÔNG (vd. đơn đã tạo). */
+export async function recordRateLimitHit(db: Db, key: string, now: Date = new Date()): Promise<void> {
   await db.rateLimitHit.create({ data: { key, createdAt: now } });
+}
+
+/** Kiểm tra + ghi trong một bước (tính mọi lần gọi). Trả về false (và không ghi) khi đã vượt. */
+export async function consumeRateLimit(db: Db, key: string, rule: RateLimit, now: Date = new Date()): Promise<boolean> {
+  if (await isRateLimited(db, key, rule, now)) return false;
+  await recordRateLimitHit(db, key, now);
   return true;
 }

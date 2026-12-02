@@ -7,7 +7,7 @@ import { STATUS_LABEL, shortId } from "@/lib/device-labels";
 import { formatVnd } from "@/lib/money";
 import { formatDate } from "@/lib/order-labels";
 import { prisma } from "@/server/db";
-import { monthlySummary, soldDevicesInMonth, stockSummary, vnMonth, vnMonthRange } from "@/server/reports/queries";
+import { monthlySummary, SOLD_ROWS_CAP, soldDevicesInMonth, stockSummary, vnMonth, vnMonthRange } from "@/server/reports/queries";
 import { getShopInfo } from "@/server/shop/settings";
 
 export const metadata: Metadata = { title: "Báo cáo" };
@@ -38,7 +38,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/ba
   const month = typeof raw === "string" && vnMonthRange(raw) ? raw : current;
 
   const shop = await getShopInfo(prisma);
-  const [months, sold, stock] = await Promise.all([
+  const [months, { rows: sold, truncated }, stock] = await Promise.all([
     monthlySummary(prisma, user, { months: 12, now }),
     soldDevicesInMonth(prisma, user, month),
     stockSummary(prisma, user, shop.staleDays, now),
@@ -150,6 +150,12 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/ba
         <h2 id="sold-h" className="text-base font-extrabold">
           Lãi từng máy — tháng {monthLabel(month)}
         </h2>
+        {truncated && (
+          <p role="status" className="text-sm font-semibold text-warn">
+            Tháng này bán quá {SOLD_ROWS_CAP.toLocaleString("vi-VN")} máy — danh sách chỉ gồm {SOLD_ROWS_CAP.toLocaleString("vi-VN")} máy đầu
+            tháng. Tải sổ doanh thu CSV để xem đủ.
+          </p>
+        )}
         {sold.length === 0 ? (
           <p className="text-sm text-muted-foreground">Chưa bán máy nào trong tháng.</p>
         ) : (

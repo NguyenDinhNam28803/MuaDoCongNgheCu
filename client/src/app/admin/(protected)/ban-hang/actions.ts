@@ -23,8 +23,7 @@ export async function searchAccessoriesAction(q: string): Promise<VariantSearchR
   await requirePermission("order.sell");
   const query = String(q).trim().slice(0, 50);
   if (query.length < 2) return [];
-  const found = await searchVariants(prisma, query);
-  return found.filter((v) => !v.isSerialized && v.newPrice !== null);
+  return searchVariants(prisma, query, { accessoryOnly: true });
 }
 
 export async function counterSaleAction(_prev: SaleFormState, fd: FormData): Promise<SaleFormState> {

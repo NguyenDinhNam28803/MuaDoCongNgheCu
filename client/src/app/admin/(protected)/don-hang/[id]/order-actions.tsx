@@ -92,8 +92,8 @@ export function OrderActions({ orderId, status, paymentStatus }: { orderId: stri
       {open && <SimpleAction label="Hoàn tất — khách đã nhận máy" run={() => completeOrderAction(orderId)} />}
       {open && (
         <ReasonAction
-          label="Hủy đơn"
-          confirmLabel="Hủy đơn, thả máy"
+          label={paymentStatus === "PAID" ? "Hủy đơn & hoàn tiền" : "Hủy đơn"}
+          confirmLabel={paymentStatus === "PAID" ? "Đã hoàn tiền — hủy đơn, thả máy" : "Hủy đơn, thả máy"}
           placeholder="vd: khách không nghe máy"
           run={cancelOrderAction.bind(null, orderId)}
         />

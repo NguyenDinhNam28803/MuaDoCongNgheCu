@@ -35,6 +35,8 @@ export function PhotoCapture({
   const uploading = status.state === "uploading";
   useEffect(() => {
     onUploadingChange?.(uploading);
+    // Gỡ khung ảnh giữa lúc đang tải (vd. đổi nguồn hàng) → báo form cha thôi khóa nút gửi.
+    return () => onUploadingChange?.(false);
   }, [uploading, onUploadingChange]);
 
   async function upload(file: File) {

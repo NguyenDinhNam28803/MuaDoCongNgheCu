@@ -136,15 +136,17 @@ export async function reserveDeviceInTx(tx: Tx, input: ReserveInput): Promise<{ 
  * nếu không ràng buộc "một máy chỉ ở một dòng đơn còn hiệu lực" sẽ chặn mọi lần bán sau.
  */
 export async function releaseStaleHoldInTx(tx: Tx, staleOrderId: string, now: Date): Promise<void> {
+  const stale = await tx.order.findUnique({ where: { id: staleOrderId }, select: { paymentStatus: true } });
+  // Khách đã chuyển khoản mà hết hạn giữ: hệ thống không tự hoàn tiền được → giữ PAID và ghi rõ để chủ shop xử lý.
+  const paid = stale?.paymentStatus === "PAID";
+  const reason = paid ? "Hết thời gian giữ máy — khách ĐÃ chuyển khoản, cần hoàn tiền" : "Hết thời gian giữ máy";
   const { count } = await tx.order.updateMany({
     where: { id: staleOrderId, status: { in: ["PENDING", "CONFIRMED"] } },
-    data: { status: "CANCELLED", cancelReason: "Hết thời gian giữ máy" },
+    data: { status: "CANCELLED", cancelReason: reason },
   });
   await tx.orderItem.updateMany({ where: { orderId: staleOrderId, releasedAt: null }, data: { releasedAt: now } });
   if (count > 0) {
-    await tx.orderEvent.create({
-      data: { orderId: staleOrderId, toStatus: "CANCELLED", reason: "Hết thời gian giữ máy, máy đã được thả" },
-    });
+    await tx.orderEvent.create({ data: { orderId: staleOrderId, toStatus: "CANCELLED", reason: `${reason}, máy đã được thả` } });
   }
 }
 

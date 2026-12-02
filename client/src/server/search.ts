@@ -32,6 +32,8 @@ const variantText = Prisma.sql`COALESCE(NULLIF(concat_ws(' ', v."ram", v."storag
 export type VariantSearchOptions = {
   /** Chỉ biến thể quản lý theo serial (máy), bỏ phụ kiện */
   serializedOnly?: boolean;
+  /** Chỉ phụ kiện (không quản lý theo máy) đã có giá bán — lọc trong SQL để không bị giới hạn kết quả cắt mất */
+  accessoryOnly?: boolean;
   /** Chỉ biến thể và model đang hiển thị (không bị ẩn) */
   visibleOnly?: boolean;
   /** Cho phép tìm theo nhãn loại máy ("điện thoại", "laptop") */
@@ -48,6 +50,7 @@ export async function matchingVariantIds(db: Db, q: string, opts: VariantSearchO
     SELECT v."id" FROM "ProductVariant" v JOIN "Product" p ON p."id" = v."productId"
     WHERE ${haystack} LIKE ${`%${key}%`}
       ${opts.serializedOnly ? Prisma.sql`AND v."isSerialized"` : Prisma.empty}
+      ${opts.accessoryOnly ? Prisma.sql`AND NOT v."isSerialized" AND v."newPrice" IS NOT NULL` : Prisma.empty}
       ${opts.visibleOnly ? Prisma.sql`AND NOT v."archived" AND NOT p."archived"` : Prisma.empty}`;
   return rows.map((r) => r.id);
 }

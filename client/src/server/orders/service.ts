@@ -111,12 +111,14 @@ export async function sellDeviceInTx(
       condition: true,
       reservedUntil: true,
       reservedOrderId: true,
-      variant: { select: { archived: true, product: { select: { archived: true } } } },
     },
   });
+  // Không chặn model đã ẩn: "ẩn" chỉ gỡ khỏi website; máy thật vẫn nằm trong tủ và bán tại quầy được.
+  // (Đặt online thì chặn — xem createOnlineOrder — vì khách không còn thấy máy đó trên web.)
   if (!d) fail("Không tìm thấy máy");
   const heldForThis = !!input.reservedFor && d!.status === "RESERVED" && d!.reservedOrderId === input.reservedFor;
-  const expiredHold = d!.status === "RESERVED" && (!d!.reservedUntil || d!.reservedUntil <= input.now);
+  // Hết hạn khi reservedUntil < now — cùng quy tắc với availableForSaleWhere/website (đúng mốc vẫn còn giữ).
+  const expiredHold = d!.status === "RESERVED" && (!d!.reservedUntil || d!.reservedUntil < input.now);
   if (!heldForThis && d!.status !== "LISTED" && !expiredHold) {
     fail(d!.status === "RESERVED" ? "Máy đang được giữ cho khách khác" : "Máy không ở trạng thái đang bán");
   }
@@ -310,7 +312,7 @@ export async function createOnlineOrder(
       if (!device || !device.listPrice || device.variant.archived || device.variant.product.archived) {
         fail("Máy không còn bán");
       }
-      if (device!.status === "RESERVED" && device!.reservedOrderId && device!.reservedUntil && device!.reservedUntil <= now) {
+      if (device!.status === "RESERVED" && device!.reservedOrderId && device!.reservedUntil && device!.reservedUntil < now) {
         await releaseStaleHoldInTx(tx, device!.reservedOrderId, now);
       }
       const code = await nextOrderCode(tx, now);
@@ -437,15 +439,21 @@ export async function cancelOrder(
   if (!why) fail("Ghi lý do hủy");
   if (why.length > 300) fail("Lý do tối đa 300 ký tự");
   await db.$transaction(async (tx) => {
-    const order = await tx.order.findUnique({ where: { id: orderId }, select: { status: true } });
+    const order = await tx.order.findUnique({ where: { id: orderId }, select: { status: true, paymentStatus: true } });
     if (!order) fail("Không tìm thấy đơn");
-    await moveOrder(tx, orderId, ["PENDING", "CONFIRMED"], { status: "CANCELLED", cancelReason: why });
+    // Đơn đã thu tiền (chuyển khoản trước) mà hủy → tiền phải trả lại khách; ghi REFUNDED + sự kiện để không "mất dấu".
+    const refund = order!.paymentStatus === "PAID";
+    await moveOrder(tx, orderId, ["PENDING", "CONFIRMED"], {
+      status: "CANCELLED",
+      cancelReason: why,
+      ...(refund ? { paymentStatus: "REFUNDED" as const } : {}),
+    });
     const held = await tx.device.findMany({ where: { reservedOrderId: orderId, status: "RESERVED" }, select: { id: true } });
     for (const d of held) {
       await transitionInTx(tx, { deviceId: d.id, from: "RESERVED", to: "LISTED", actorId: actor?.id ?? null, reason: `Hủy đơn: ${why}`, now });
     }
     await tx.orderItem.updateMany({ where: { orderId, releasedAt: null }, data: { releasedAt: now } });
-    await logOrder(tx, orderId, order!.status, "CANCELLED", actor?.id ?? null, why);
+    await logOrder(tx, orderId, order!.status, "CANCELLED", actor?.id ?? null, refund ? `${why} (đã hoàn tiền cho khách)` : why);
   });
 }
 
@@ -472,6 +480,8 @@ export async function returnDevice(
       if (!item) fail("Máy không thuộc đơn đã hoàn tất này hoặc đã được trả");
       await transitionInTx(tx, { deviceId, from: "SOLD", to: "RETURNED", actorId: actor.id, reason: `Khách trả máy: ${why}`, now });
       await tx.orderItem.update({ where: { id: item!.id }, data: { releasedAt: now, returnedAt: now } });
+      // Máy đã trả về shop: bảo hành của đơn này chấm dứt (lần bán sau tạo bảo hành mới).
+      await tx.warranty.updateMany({ where: { orderId, deviceId, endsAt: { gt: now } }, data: { endsAt: now } });
       await logOrder(tx, orderId, "COMPLETED", "COMPLETED", actor.id, `Khách trả máy: ${why}`);
     }),
   );

@@ -107,18 +107,30 @@ export type SoldDeviceRow = {
   daysInStock: number;
 };
 
-/** Lãi từng máy bán trong tháng (giờ VN), lỗ lên đầu để chủ shop thấy ngay. */
-export async function soldDevicesInMonth(db: Db, viewer: SessionUser, month: string): Promise<SoldDeviceRow[]> {
+/** Trần số máy đọc một lần (một cửa hàng bán vài trăm máy/tháng là nhiều); vượt thì báo `truncated`. */
+export const SOLD_ROWS_CAP = 2000;
+
+/**
+ * Lãi từng máy bán trong tháng (giờ VN), lỗ lên đầu để chủ shop thấy ngay.
+ * Sắp xếp theo lãi làm ở JS nên phải đọc ĐỦ cả tháng; nếu vượt trần thì `truncated = true` để trang nói rõ,
+ * không âm thầm bỏ sót máy lỗ.
+ */
+export async function soldDevicesInMonth(
+  db: Db,
+  viewer: SessionUser,
+  month: string,
+): Promise<{ rows: SoldDeviceRow[]; truncated: boolean }> {
   assertCan(viewer.role, "report.viewProfit");
   const range = vnMonthRange(month);
-  if (!range) return [];
+  if (!range) return { rows: [], truncated: false };
   const items = await db.orderItem.findMany({
     where: {
       deviceId: { not: null },
       returnedAt: null,
       order: { status: "COMPLETED", completedAt: { gte: range.from, lt: range.to } },
     },
-    take: 500,
+    orderBy: [{ order: { completedAt: "asc" } }, { id: "asc" }],
+    take: SOLD_ROWS_CAP + 1,
     select: {
       unitPrice: true,
       order: { select: { id: true, code: true, completedAt: true } },
@@ -126,7 +138,9 @@ export async function soldDevicesInMonth(db: Db, viewer: SessionUser, month: str
       cycle: { select: { costPrice: true, startedAt: true, costs: { select: { amount: true } } } },
     },
   });
-  return items
+  const truncated = items.length > SOLD_ROWS_CAP;
+  const rows = items
+    .slice(0, SOLD_ROWS_CAP)
     .map((it) => {
       const cost = (it.cycle?.costPrice ?? 0n) + (it.cycle?.costs ?? []).reduce((s, c) => s + c.amount, 0n);
       const soldAt = it.order.completedAt!;
@@ -145,6 +159,7 @@ export async function soldDevicesInMonth(db: Db, viewer: SessionUser, month: str
       };
     })
     .sort((a, b) => (a.profit < b.profit ? -1 : a.profit > b.profit ? 1 : 0));
+  return { rows, truncated };
 }
 
 export type StockSummary = {
