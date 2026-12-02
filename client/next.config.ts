@@ -7,6 +7,10 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   poweredByHeader: false,
+  // Ảnh chia sẻ (opengraph-image) đọc font bằng readFile lúc chạy → khai báo để bản deploy mang theo file font.
+  outputFileTracingIncludes: {
+    "/may/\\[slug\\]/**": ["./assets/fonts/**/*"],
+  },
   // Header được tính lúc build: biến S3_* phải có trong môi trường build để CSP cho phép đúng host kho ảnh.
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders(process.env, process.env.NODE_ENV === "production") }];

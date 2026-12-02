@@ -4,9 +4,11 @@ import { notFound, permanentRedirect } from "next/navigation";
 import { Suspense } from "react";
 import { AlertTriangle, CalendarCheck, Check, ChevronDown, MessageCircle, Phone } from "lucide-react";
 import { VerifiedStamp } from "@/components/brand/logo";
+import { ShareButton } from "@/components/shop/share-button";
 import { conditionBadges, DeviceGrid, deviceHref, PhotoPlaceholder } from "@/components/shop/device-card";
 import { buttonVariants } from "@/components/ui/button";
 import { formatVnd } from "@/lib/money";
+import { shareText, shareTitle } from "@/lib/share";
 import { siteUrl } from "@/lib/site-url";
 import { deviceDetail, shopInfo, similarDevices } from "@/lib/shop-data";
 import { GRADE_CRITERIA } from "@/server/inspection/templates";
@@ -23,7 +25,7 @@ export async function generateMetadata({ params }: PageProps<"/may/[slug]">): Pr
     title,
     description: `${title} — ${formatVnd(d.listPrice)}. ${d.batteryPct !== null ? `Pin ${d.batteryPct}%. ` : ""}Ảnh thật, báo cáo kiểm định chi tiết.`,
     alternates: { canonical: deviceHref(d) },
-    openGraph: { images: d.photos.slice(0, 1) },
+    // og:image do opengraph-image.tsx cùng thư mục sinh ra (ảnh ghép giá + tình trạng).
     robots: d.status === "sold" ? { index: false } : undefined,
   };
 }
@@ -141,6 +143,7 @@ async function DeviceView({ params }: { params: PageProps<"/may/[slug]">["params
               <p className="rounded-xl bg-warn-soft px-3.5 py-2.5 text-sm text-warn-ink">Đang có khách giữ máy — liên hệ để xếp hàng chờ.</p>
             )}
             <p className="font-mono text-[13px] text-muted-foreground">Mã máy: {code}</p>
+            <ShareButton url={siteUrl(deviceHref(d))} title={shareTitle(d)} text={shareText(d, shop.name)} />
           </div>
 
           <div className="fixed inset-x-0 bottom-0 z-20 flex gap-2.5 border-t bg-surface p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:static lg:border-0 lg:bg-transparent lg:p-0">
