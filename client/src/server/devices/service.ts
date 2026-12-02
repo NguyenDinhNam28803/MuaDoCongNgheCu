@@ -100,8 +100,11 @@ export async function reserveDevice(db: Db, input: ReserveInput): Promise<{ rese
   const reservedUntil = new Date(now.getTime() + input.holdMinutes * 60_000);
 
   await db.$transaction(async (tx) => {
+    // Ghi đúng trạng thái trước đó: LISTED, hoặc RESERVED đã quá hạn (giữ lại sau khi hết hạn giữ).
+    const current = await tx.device.findUnique({ where: { id: input.deviceId }, select: { status: true } });
+    if (!current) throw new DeviceConflictError(input.deviceId);
     const { count } = await tx.device.updateMany({
-      where: { id: input.deviceId, ...availableForSaleWhere(now) },
+      where: { id: input.deviceId, status: current.status, ...availableForSaleWhere(now) },
       data: { status: "RESERVED", reservedUntil, version: { increment: 1 } },
     });
     if (count === 0) throw new DeviceConflictError(input.deviceId);
@@ -109,7 +112,7 @@ export async function reserveDevice(db: Db, input: ReserveInput): Promise<{ rese
     await tx.deviceEvent.create({
       data: {
         deviceId: input.deviceId,
-        fromStatus: "LISTED",
+        fromStatus: current.status,
         toStatus: "RESERVED",
         actorId: input.actorId ?? null,
         reason: input.reason ?? `Giữ máy đến ${reservedUntil.toISOString()}`,

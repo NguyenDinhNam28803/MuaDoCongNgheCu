@@ -233,6 +233,27 @@ describe("updateListPrice", () => {
     expect(after.events[0]).toMatchObject({ fromStatus: "LISTED", toStatus: "LISTED", reason: "Đổi giá: 9.000.000 ₫ → 8.500.000 ₫" });
   });
 
+  it("concurrent price changes never log a wrong 'old price'", async () => {
+    const d = await device("LISTED");
+    await db.device.update({ where: { id: d.id }, data: { listPrice: 9_000_000n } });
+    const results = await Promise.allSettled(
+      [8_000_000n, 8_500_000n, 7_900_000n].map((p) => updateListPrice(db, owner, d.id, p)),
+    );
+    const ok = results.filter((r) => r.status === "fulfilled").length;
+    expect(ok).toBeGreaterThanOrEqual(1);
+    for (const r of results) if (r.status === "rejected") expect(r.reason).toEqual(err("Máy vừa thay đổi, vui lòng tải lại"));
+
+    // Nhật ký phải là một chuỗi liền: giá cũ của mỗi lần = giá mới của lần trước.
+    const events = await db.deviceEvent.findMany({ where: { deviceId: d.id }, orderBy: { createdAt: "asc" } });
+    expect(events).toHaveLength(ok);
+    let price = "9.000.000 ₫";
+    for (const e of events) {
+      const [from, to] = e.reason!.replace("Đổi giá: ", "").split(" → ");
+      expect(from).toBe(price);
+      price = to;
+    }
+  });
+
   it("rejects invalid prices and devices not for sale", async () => {
     const d = await device("SOLD");
     await expect(updateListPrice(db, owner, d.id, 0n)).rejects.toThrow(err("Giá bán không hợp lệ"));

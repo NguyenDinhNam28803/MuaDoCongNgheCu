@@ -6,7 +6,7 @@ import { normalizeImei, normalizeSerial } from "@/lib/device-id";
 import type { Db } from "../db";
 import { normalizePhone } from "../auth/phone";
 import type { SessionUser } from "../auth/session";
-import { isUniqueViolation } from "../db-errors";
+import { isDbRule, isUniqueViolation } from "../db-errors";
 import { DeviceConflictError } from "../devices/errors";
 import { startNewCycle } from "../devices/cycles";
 import { transitionInTx } from "../devices/service";
@@ -169,6 +169,7 @@ export async function intakeDevices(
     // Các kiểm tra ở trên chạy ngoài giao dịch; một request khác có thể nhập/mua lại cùng máy ngay sau đó.
     // Ràng buộc unique (IMEI/serial) và compare-and-set trạng thái là chốt cuối → báo lỗi nghiệp vụ.
     if (isUniqueViolation(e)) throw new IntakeRuleError("Có máy vừa được nhập bởi người khác, vui lòng kiểm tra lại kho");
+    if (isDbRule(e, "VARIANT_NOT_SERIALIZED")) throw new IntakeRuleError("Model vừa được đổi sang phụ kiện, vui lòng chọn lại");
     if (e instanceof DeviceConflictError) {
       throw new IntakeRuleError("Có máy vừa được người khác cập nhật, vui lòng kiểm tra lại kho");
     }

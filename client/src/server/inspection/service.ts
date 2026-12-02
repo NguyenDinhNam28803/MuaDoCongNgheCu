@@ -240,12 +240,17 @@ export async function finishRefurbish(
 export async function updateListPrice(db: Db, actor: SessionUser, deviceId: string, price: bigint): Promise<void> {
   assertCan(actor.role, "device.editPrice");
   if (price <= 0n) fail("Giá bán không hợp lệ");
-  const device = await db.device.findUnique({ where: { id: deviceId }, select: { status: true, listPrice: true } });
-  if (!device || (device.status !== "LISTED" && device.status !== "RESERVED")) fail("Chỉ đổi giá máy đang bán");
 
   await db.$transaction(async (tx) => {
+    // Đọc giá cũ và version trong giao dịch, rồi cập nhật kèm điều kiện version: nếu người khác vừa đổi giá
+    // (hay máy vừa bị bán) thì 0 dòng được cập nhật — nhật ký "giá cũ → giá mới" không bao giờ ghi sai giá cũ.
+    const device = await tx.device.findUnique({
+      where: { id: deviceId },
+      select: { status: true, listPrice: true, version: true },
+    });
+    if (!device || (device.status !== "LISTED" && device.status !== "RESERVED")) fail("Chỉ đổi giá máy đang bán");
     const { count } = await tx.device.updateMany({
-      where: { id: deviceId, status: device!.status },
+      where: { id: deviceId, version: device!.version },
       data: { listPrice: price, version: { increment: 1 } },
     });
     if (count === 0) fail("Máy vừa thay đổi, vui lòng tải lại");

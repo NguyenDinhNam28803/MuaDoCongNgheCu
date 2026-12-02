@@ -29,3 +29,12 @@ export async function retryOnUniqueViolation<T>(fn: () => Promise<T>, attempts =
     }
   }
 }
+
+/**
+ * Trigger nghiệp vụ trong DB báo lỗi bằng RAISE EXCEPTION (mã P0001) kèm một mã đánh dấu viết hoa ở đầu thông
+ * điệp, ví dụ "VARIANT_NOT_SERIALIZED: ...". Trả về true nếu lỗi là trigger có mã đó.
+ */
+export function isDbRule(e: unknown, marker: string): boolean {
+  if (!(e instanceof Prisma.PrismaClientKnownRequestError)) return false;
+  return e.message.includes(`${marker}:`);
+}

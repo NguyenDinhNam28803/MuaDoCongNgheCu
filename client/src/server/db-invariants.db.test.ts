@@ -102,3 +102,16 @@ describe("device cycles", () => {
     );
   });
 });
+
+describe("devices only on serialized variants (trigger, both directions)", () => {
+  it("a device cannot be put on an accessory variant", async () => {
+    expect(await rejected(device({ variantId: accessoryId }))).toMatch(/VARIANT_NOT_SERIALIZED/);
+  });
+
+  it("a variant with devices cannot be switched to accessory, even by a raw update", async () => {
+    await device();
+    expect(await rejected(db.productVariant.update({ where: { id: variantId }, data: { isSerialized: false } }))).toMatch(
+      /VARIANT_HAS_DEVICES/,
+    );
+  });
+});

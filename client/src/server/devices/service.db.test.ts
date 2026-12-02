@@ -59,6 +59,18 @@ describe("reserveDevice", () => {
     expect(sold.reservedUntil).toBeNull();
   });
 
+  it("re-reserving after the hold expired logs the real previous state (RESERVED, not LISTED)", async () => {
+    const d = await makeDevice();
+    const t0 = new Date("2026-11-13T08:00:00Z");
+    await reserveDevice(db, { deviceId: d.id, holdMinutes: 60, now: t0 });
+    await reserveDevice(db, { deviceId: d.id, holdMinutes: 60, now: new Date("2026-11-13T09:30:00Z") });
+    const events = await db.deviceEvent.findMany({ where: { deviceId: d.id }, orderBy: { createdAt: "asc" } });
+    expect(events.map((e) => [e.fromStatus, e.toStatus])).toEqual([
+      ["LISTED", "RESERVED"],
+      ["RESERVED", "RESERVED"],
+    ]);
+  });
+
   it("an active hold blocks a counter sale", async () => {
     const d = await makeDevice();
     await reserveDevice(db, { deviceId: d.id, holdMinutes: 120 });

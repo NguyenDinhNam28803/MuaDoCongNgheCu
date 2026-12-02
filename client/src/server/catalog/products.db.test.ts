@@ -84,6 +84,27 @@ describe("updateProduct", () => {
   });
 });
 
+describe("switching a variant to accessory while a device is being taken in", () => {
+  it("never leaves a device on an accessory variant", async () => {
+    for (let round = 0; round < 8; round++) {
+      await resetDb();
+      const { productId } = await makeIphone();
+      const v = (await getProduct(db, productId))!.variants[0];
+      const results = await Promise.allSettled([
+        updateVariant(db, TEST_OWNER, v.id, phoneVariant({ isSerialized: false })),
+        addDevice(v.id),
+      ]);
+      const after = await db.productVariant.findUniqueOrThrow({ where: { id: v.id }, include: { _count: { select: { devices: true } } } });
+      // Đúng một bên thắng; không bao giờ có biến thể phụ kiện mang máy.
+      expect(after.isSerialized === false && after._count.devices > 0).toBe(false);
+      expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+      const lost = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
+      if (lost.reason instanceof CatalogRuleError) expect(lost.reason.message).toBe("Không thể đổi loại quản lý khi đã có hàng");
+      else expect(String(lost.reason)).toMatch(/VARIANT_NOT_SERIALIZED/);
+    }
+  });
+});
+
 describe("permissions", () => {
   it("staff cannot change the catalog, even calling the service directly", async () => {
     const staff = { id: "s", name: "NV", phone: "0911111111", role: "STAFF" as const };

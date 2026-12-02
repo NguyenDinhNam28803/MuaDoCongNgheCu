@@ -5,7 +5,7 @@ import { slugify } from "@/lib/slug";
 import type { Db } from "../db";
 import { assertCan } from "../auth/permissions";
 import type { SessionUser } from "../auth/session";
-import { isForeignKeyViolation, isNotFound, retryOnUniqueViolation } from "../db-errors";
+import { isDbRule, isForeignKeyViolation, isNotFound, retryOnUniqueViolation } from "../db-errors";
 import { CatalogRuleError } from "./errors";
 import {
   productInputSchema,
@@ -31,12 +31,15 @@ function parse<S extends z.ZodType>(schema: S, input: unknown): z.output<S> {
   return r.data;
 }
 
+const HAS_STOCK = "Không thể đổi loại quản lý khi đã có hàng";
+
 /** Lỗi DB dự đoán được → lỗi nghiệp vụ (hiện trên form) thay vì 500. */
 async function mapDbErrors<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (e) {
     if (isNotFound(e)) throw new CatalogRuleError("Không tìm thấy sản phẩm, vui lòng tải lại trang");
+    if (isDbRule(e, "VARIANT_HAS_DEVICES")) throw new CatalogRuleError(HAS_STOCK);
     // Khóa ngoại là chốt cuối: máy/đơn vừa gắn vào biến thể ngay sau bước kiểm tra.
     if (isForeignKeyViolation(e)) throw new CatalogRuleError("Biến thể đã có máy hoặc đơn hàng, chỉ có thể ẩn");
     throw e;
@@ -111,14 +114,20 @@ export async function updateVariant(
   assertCan(actor.role, "catalog.manage");
   const data = parse(variantInputSchema, input);
   await mapDbErrors(async () => {
-    const current = await db.productVariant.findUniqueOrThrow({
-      where: { id: variantId },
-      select: { isSerialized: true, stockQty: true, _count: { select: { devices: true } } },
+    // Một câu UPDATE có điều kiện thay cho "đọc rồi ghi": giữ nguyên loại quản lý thì luôn được; đổi loại chỉ khi
+    // biến thể chưa có máy và chưa có tồn. Trigger DB chặn nốt trường hợp máy được nhập đúng lúc đổi loại.
+    const { count } = await db.productVariant.updateMany({
+      where: {
+        id: variantId,
+        OR: [{ isSerialized: data.isSerialized }, { stockQty: 0, devices: { none: {} } }],
+      },
+      data,
     });
-    if (current.isSerialized !== data.isSerialized && (current._count.devices > 0 || current.stockQty > 0)) {
-      throw new CatalogRuleError("Không thể đổi loại quản lý khi đã có hàng");
+    if (count === 0) {
+      const exists = await db.productVariant.findUnique({ where: { id: variantId }, select: { id: true } });
+      if (!exists) throw new CatalogRuleError("Không tìm thấy sản phẩm, vui lòng tải lại trang");
+      throw new CatalogRuleError(HAS_STOCK);
     }
-    await db.productVariant.update({ where: { id: variantId }, data });
   });
 }
 
