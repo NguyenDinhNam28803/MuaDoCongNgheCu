@@ -1,5 +1,11 @@
 # Kế hoạch cải tiến & hoàn thiện MuaDoCongNgheCu
 
+> **Tiến độ đến 02/12/2026 — 92,5% MVP (41,2/44,5 ngày-công).**
+> Xong: GĐ1, GĐ2, lõi đơn hàng, P7 (bán tại quầy + phiếu bảo hành + trả máy), P6 (đặt giữ máy online + VietQR +
+> chống spam + cron), P8 (báo cáo lãi, tồn kho, sổ doanh thu CSV). GĐ3 còn ảnh `srcset`; GĐ4 xong phần code (env,
+> log, `/api/health`, CI, `vercel.json`, `docs/DEPLOY.md`) — còn deploy thật bằng tài khoản của chủ dự án.
+> Còn lại: P9 chia sẻ, P10b bàn giao. Test: 185 unit, 207 DB, 42 E2E; đã chạy thử toàn vòng đời trên bản build production.
+
 ## Context
 
 Repo vẫn ở commit `68b055a`: P1–P5 xong (đăng nhập, catalog, nhập máy, kiểm định, website); P6–P10 chưa làm.

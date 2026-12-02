@@ -14,7 +14,7 @@ Tài liệu này có hai phần:
 - Web cho **một cửa hàng 1–2 người** vừa quản lý kho vừa bán đồ công nghệ mới và cũ (điện thoại, laptop, máy tính bảng, đồng hồ, phụ kiện).
 - Điểm khác biệt: mỗi máy cũ có **"hộ chiếu thiết bị"** công khai (ảnh thật, checklist kiểm định, % pin, hạng A/B/C, linh kiện đã thay).
 - Một ứng dụng **Next.js 16** duy nhất phục vụ cả website khách (`/`) và trang quản trị (`/admin`); dữ liệu ở **PostgreSQL** qua **Prisma 7**; ảnh ở kho **S3** (SeaweedFS khi dev, Cloudflare R2 khi chạy thật).
-- Đã xong: đăng nhập, catalog, nhập máy, kiểm định, website, cùng GĐ1 gia cố bảo mật. **Chưa có:** bán hàng, đơn hàng, báo cáo, deploy.
+- Đã xong: đăng nhập, catalog, nhập máy, kiểm định, website, **bán tại quầy + phiếu bảo hành, đặt giữ máy online + VietQR, đơn hàng, trả máy, báo cáo lãi/tồn kho/sổ doanh thu**, CI và hướng dẫn deploy. **Chưa có:** chia sẻ Facebook/Zalo (P9), bản chạy thật + sao lưu (P10b).
 - Mọi thao tác chính phải làm được **trên điện thoại trong vài phút** — đây là tiêu chí thiết kế quan trọng nhất.
 
 ### Bản đồ tài liệu
@@ -25,6 +25,7 @@ Tài liệu này có hai phần:
 | [`docs/superpowers/specs/2026-11-14-tong-hop-du-an-mvp.md`](superpowers/specs/2026-11-14-tong-hop-du-an-mvp.md) | Phạm vi MVP, các quyết định kỹ thuật đã chốt và lý do |
 | [`docs/superpowers/plans/2026-11-27-ke-hoach-cai-tien-va-hoan-thien.md`](superpowers/plans/2026-11-27-ke-hoach-cai-tien-va-hoan-thien.md) ([PDF](superpowers/plans/2026-11-27-ke-hoach-cai-tien-va-hoan-thien.pdf)) | Kế hoạch hiện hành: các vấn đề đã biết và việc tiếp theo (GĐ2–GĐ6) |
 | `docs/superpowers/plans/2026-11-1*-p*.md` | Kế hoạch chi tiết P1–P5 đã làm (để hiểu vì sao code như hiện tại) |
+| [`docs/DEPLOY.md`](DEPLOY.md) | Deploy (Vercel + Postgres có PITR + R2), biến môi trường, cron, health check |
 
 ---
 
@@ -72,27 +73,31 @@ Khi đó chưa có kho ảnh: các màn chụp ảnh và 3 test trong `src/serve
 
 ```
 client/
-  prisma/schema.prisma      # mô hình dữ liệu (14 bảng) — đọc file này trước tiên
+  prisma/schema.prisma      # mô hình dữ liệu (17 bảng) — đọc file này trước tiên
   prisma/migrations/        # lịch sử migration
   prisma/seed.ts            # dữ liệu khởi đầu
   scripts/                  # reset-password, storage-init
   src/
     app/                    # GIAO DIỆN (phụ thuộc Next)
-      (shop)/               #   website khách: /, /may, /may/[slug], /phu-kien, /chinh-sach
+      (shop)/               #   website khách: /, /may, /may/[slug], /phu-kien, /chinh-sach, /dat-hang/[deviceId], /don/[token]
       admin/login/          #   đăng nhập
       admin/(protected)/    #   trang quản trị (layout đã kiểm tra đăng nhập)
-        kho/  nhap-may/  catalog/  nhan-vien/  cai-dat/
+        kho/  nhap-may/  ban-hang/  don-hang/  bao-cao/  catalog/  nhan-vien/  cai-dat/
+      api/health  api/cron/cleanup   # kiểm tra sống + dọn dẹp định kỳ (CRON_SECRET)
     components/             # component dùng chung: imei-scanner, photo-capture, money-input, choice, ui/ (shadcn)
     lib/                    # phần dính Next + tiện ích dùng chung client/server
       auth/dal.ts           #   requireUser / requirePermission — kiểm tra quyền THẬT
       shop-data.ts          #   hàm đọc có cache cho website ('use cache' + cacheTag)
-      money.ts  slug.ts  device-id.ts  page-param.ts  json-ld.ts  security-headers.ts
+      money.ts  slug.ts  device-id.ts  page-param.ts  json-ld.ts  security-headers.ts  csv.ts  order-labels.ts
     server/                 # NGHIỆP VỤ THUẦN — không import Next
       devices/              #   máy trạng thái + transition / giữ máy (lõi)
       inventory/            #   nhập máy, truy vấn kho
       inspection/           #   kiểm định, tân trang, đổi giá
-      catalog/  shop/  users/  auth/  storage/  pricing/  reports/
-      db.ts  db-errors.ts
+      orders/               #   sellInTx (đường bán DUY NHẤT), đơn quầy/online, hủy, trả máy, VietQR
+      reports/              #   lãi theo tháng (giờ VN), tồn kho, sổ doanh thu
+      maintenance/          #   runCleanup cho cron
+      catalog/  shop/  users/  auth/  storage/  pricing/
+      db.ts  db-errors.ts  env.ts  rate-limit.ts  search.ts
     proxy.ts                # chặn sớm /admin/* khi thiếu cookie (không gọi DB)
   test/db.ts                # resetDb, createUser cho test DB
   e2e/                      # Playwright
@@ -177,14 +182,13 @@ Vi phạm những quy tắc dưới đây là lỗi nghiêm trọng khi review:
 
 ## 9. Việc tiếp theo và task đầu tiên gợi ý
 
-Kế hoạch hiện hành: mục **GĐ2 — Toàn vẹn dữ liệu** trong [kế hoạch 27/11](superpowers/plans/2026-11-27-ke-hoach-cai-tien-va-hoan-thien.md) (bảng `DeviceCycle`, ràng buộc DB, index).
+Việc còn lại theo [kế hoạch 27/11](superpowers/plans/2026-11-27-ke-hoach-cai-tien-va-hoan-thien.md): **P9** (ảnh ghép `next/og` + Web Share API), **P10b** (deploy thật theo `docs/DEPLOY.md`, job lưu giữ dữ liệu người bán, dọn ảnh mồ côi, diễn tập khôi phục), ảnh `srcset` (GĐ3).
 
-Task nhỏ phù hợp để làm quen (từ GĐ3, độc lập, có sẵn file):
+Task nhỏ phù hợp để làm quen (độc lập, có sẵn file):
 
-- Thêm `rel`/`noopener` cho tab mở ảnh giấy tờ (`src/app/admin/(protected)/kho/[deviceId]/id-doc-button.tsx`).
-- `role="alert"` cho thông báo lỗi máy quét (`src/components/imei-scanner.tsx`).
-- Xóa file SVG mẫu không dùng trong `client/public/`.
-- Ẩn các mục menu chưa có trang (Bán hàng, Đơn hàng, Báo cáo) trong `src/lib/admin-nav.ts` và cập nhật `src/lib/admin-nav.test.ts`.
+- Nút "Gửi lại link đơn" cho khách (copy `/don/<token>`) trên `src/app/admin/(protected)/don-hang/[id]/page.tsx`.
+- Tra bảo hành theo SĐT: truy vấn `Warranty` theo `customerPhone` (đã có index) + trang nhỏ trong admin.
+- Giá vốn phụ kiện theo lô để báo cáo tính được lãi phụ kiện (`src/server/reports/queries.ts` đang chỉ báo doanh thu).
 
 ---
 
@@ -201,6 +205,8 @@ Vào **`/admin/login`**, đăng nhập bằng **số điện thoại + mật kh�
 | Đổi giá máy đang bán | Có | Không |
 | Quản lý catalog (model, biến thể, phụ kiện) | Có | Không |
 | Quản lý nhân viên, cài đặt cửa hàng | Có | Không |
+| Bán tại quầy, xử lý đơn online, nhận trả máy | Có | Có |
+| Xem lãi trong đơn, báo cáo, tải sổ doanh thu | Có | Không |
 
 Nhân viên không thấy các mục mình không có quyền trên menu.
 
@@ -227,7 +233,38 @@ Hệ thống sẽ **từ chối**: IMEI đang có trong kho; máy từng bị lo
 
 Máy còn khóa tài khoản **chỉ có thể Loại bỏ**. Ảnh phải chụp cho chính máy đó (không dùng lại ảnh của máy khác).
 
-### 11.3 Việc khác
+### 11.3 Bán tại quầy — menu **Bán hàng**
+
+1. Quét hoặc gõ IMEI/serial → **Thêm máy** (chỉ máy *Đang bán* mới thêm được; máy đang được giữ cho khách online thì mở đơn đó để hoàn tất).
+2. **Thêm phụ kiện** nếu có (gõ tên, chọn số lượng). Tổng tiền do hệ thống tính theo giá niêm yết.
+3. Nhập **Tên khách** và **Số điện thoại** (dùng để tra bảo hành), chọn **Tiền mặt** / **Chuyển khoản** → **Bán & in phiếu**.
+4. Trang đơn mở ra: **In phiếu bảo hành** (khổ A5, hoặc máy in nhiệt 80mm). Máy biến khỏi website ngay.
+
+Bảo hành: máy cũ theo **Số ngày bảo hành máy cũ**, máy mới theo **Số tháng bảo hành máy mới** trong Cài đặt.
+
+### 11.4 Đơn đặt online — menu **Đơn hàng**
+
+Khách bấm **Đặt giữ máy** trên trang máy → điền tên, SĐT, cách nhận, cách trả tiền → máy được **giữ** (mặc định 120 phút, đổi trong Cài đặt) và khách nhận một link theo dõi đơn; nếu chọn chuyển khoản, link có **mã VietQR** đúng số tiền và nội dung là mã đơn (cần nhập tài khoản ngân hàng trong **Cài đặt**).
+
+1. Gọi khách → **Xác nhận đơn** (máy được giữ tiếp 72 giờ).
+2. Khi thấy tiền về: **Đã nhận tiền**.
+3. Khách nhận máy: **Hoàn tất — khách đã nhận máy** → in phiếu bảo hành.
+4. Không liên lạc được: **Hủy đơn** + lý do → máy về Đang bán. Đơn **đã nhận tiền** thì nút là **Hủy đơn & hoàn tiền** — chỉ bấm sau khi đã trả lại tiền cho khách.
+
+Đơn chưa xác nhận quá thời gian giữ sẽ tự hủy. Nếu thấy đơn *Đã hủy* với lý do "khách ĐÃ chuyển khoản, cần hoàn tiền" thì phải liên hệ trả tiền cho khách. Mỗi SĐT tối đa 2 đơn đang chờ.
+
+### 11.5 Khách trả máy
+
+Mở đơn → **Trả máy** ở dòng máy đó → ghi lý do → **Nhận lại máy**. Máy về trạng thái *Trả về* và **phải kiểm định lại** trước khi bán tiếp; bảo hành của đơn cũ chấm dứt; doanh thu máy đó không còn tính trong báo cáo.
+
+### 11.6 Báo cáo — menu **Báo cáo** (chỉ Chủ)
+
+- Tháng này so với tháng trước: doanh thu máy, **lãi gộp** (giá bán − giá nhập − chi phí tân trang của đúng lần nhập đó), số máy bán, doanh thu phụ kiện.
+- Kho hiện tại: số máy, **tiền vốn đang nằm trong kho**, giá trị niêm yết, **máy tồn quá N ngày** (N đặt trong Cài đặt).
+- Bảng 12 tháng; bấm vào tháng để xem **lãi từng máy** (máy lỗ hiện trên cùng).
+- **Tải sổ doanh thu (CSV)** — mở được bằng Excel, đúng dấu tiếng Việt. Tháng tính theo giờ Việt Nam, theo ngày hoàn tất đơn. Phụ kiện chưa có giá vốn nên chưa tính lãi.
+
+### 11.7 Việc khác
 
 | Việc | Ở đâu |
 | --- | --- |
@@ -248,12 +285,16 @@ Máy còn khóa tài khoản **chỉ có thể Loại bỏ**. Ảnh phải chụ
 | **Nhân viên nghỉ việc** | Nhân viên → **Khóa**: mọi phiên đăng nhập của người đó bị thu hồi ngay |
 | **Báo "Máy vừa được người khác cập nhật"** | Hai người cùng thao tác một máy; tải lại trang và làm lại |
 | **Website chưa hiện máy vừa lên kệ** | Tải lại trang; nếu vẫn chưa có, kiểm tra máy đã có giá bán và đang ở trạng thái Đang bán |
+| **Khách nói đã chuyển khoản nhưng đơn vẫn "Chưa thanh toán"** | Kiểm tra app ngân hàng theo **mã đơn** (nội dung chuyển khoản), rồi bấm **Đã nhận tiền** |
+| **Quét IMEI báo "Máy đang được giữ cho khách đặt online"** | Mở **Đơn hàng**, tìm đơn của máy đó: hoàn tất đơn, hoặc hủy đơn rồi bán tại quầy |
+| **Khách báo "Bạn đặt quá nhiều lần"** | Mỗi mạng tối đa 10 đơn/giờ, mỗi SĐT tối đa 2 đơn chờ — nhận đơn qua điện thoại và bán tại quầy |
 | **Cài đặt lần đầu trên máy chủ thật** | Bắt buộc đặt `SEED_OWNER_PHONE` và `SEED_OWNER_PASSWORD` (≥ 10 ký tự) trước `pnpm db:seed`; seed sẽ dừng nếu thiếu. **Không dùng** tài khoản dev `0900000000` |
 
 ## 13. Những gì chưa có
 
 Để tránh hiểu nhầm khi dùng thử:
 
-- **Bán hàng, Đơn hàng, Báo cáo** đang hiện trên menu nhưng **chưa làm** (mở ra trang 404). Hiện khách đặt máy qua nút Gọi / Zalo trên trang máy.
-- **Chưa deploy** bản chạy thật; **chưa có sao lưu tự động** (sẽ thiết lập ở GĐ4 cùng hướng dẫn khôi phục).
-- Khi nhập phiếu bị báo lỗi, một số ô đã điền có thể bị xóa trắng (lỗi đã biết, sẽ sửa ở GĐ3) — nên kiểm tra kỹ trước khi bấm lưu.
+- **Chưa deploy** bản chạy thật: các bước ở [`docs/DEPLOY.md`](DEPLOY.md); thông tin tài khoản hosting/R2/ngân hàng do chủ shop tự nhập vào biến môi trường của nền tảng và trang Cài đặt. **Sao lưu tự động** dựa vào PITR của dịch vụ Postgres — chưa diễn tập khôi phục.
+- Trên gói Vercel miễn phí, việc dọn dẹp tự động chạy **mỗi ngày một lần** (03:00): đơn quá hạn giữ có thể vẫn hiện "Chờ xác nhận" tới lúc đó, nhưng máy đã bán/đặt được cho người khác ngay khi hết hạn.
+- **Chưa có:** nút chia sẻ Facebook/Zalo (P9), tra bảo hành theo SĐT, giá vốn phụ kiện (báo cáo chỉ có doanh thu phụ kiện), hoàn tiền một phần.
+- Khách trả máy ở tháng sau thì doanh thu **tháng cũ** trong báo cáo giảm theo (không ghi bút toán âm) — khi đã chốt sổ với kế toán nên tải CSV lưu lại.
