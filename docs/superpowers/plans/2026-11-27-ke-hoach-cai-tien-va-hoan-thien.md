@@ -1,6 +1,6 @@
 # Kế hoạch cải tiến & hoàn thiện MuaDoCongNgheCu
 
-> **Tiến độ đến 02/12/2026 — ~97% MVP (43,3/44,5 ngày-công). Phần code đã xong.**
+> **Tiến độ đến 02/12/2026 — 97,5% MVP (43,4/44,5 ngày-công). Phần code đã xong.**
 > Xong: GĐ1, GĐ2, GĐ3 (kể cả ảnh thu nhỏ + `srcset`), lõi đơn hàng, P7, P6, P8, P9 (ảnh ghép `next/og` + Web Share),
 > P10b phần code (tự xóa dữ liệu người bán hết hạn lưu, dọn ảnh mồ côi). GĐ4 xong phần code (env, log,
 > `/api/health`, CI, `vercel.json`, `docs/DEPLOY.md`).
