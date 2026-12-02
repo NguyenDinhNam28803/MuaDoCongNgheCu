@@ -23,8 +23,11 @@ async function AdminChrome({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="flex min-h-dvh flex-col md:flex-row">
-      <AdminNav items={items} userName={user.name} roleLabel={ROLE_LABEL[user.role]} />
-      <main className="flex-1 px-4 pt-4 pb-24 md:pb-8 md:pl-8">{children}</main>
+      {/* Khi in (phiếu bảo hành) chỉ in nội dung trang. */}
+      <div className="contents print:hidden">
+        <AdminNav items={items} userName={user.name} roleLabel={ROLE_LABEL[user.role]} />
+      </div>
+      <main className="flex-1 px-4 pt-4 pb-24 md:pb-8 md:pl-8 print:p-0">{children}</main>
     </div>
   );
 }
