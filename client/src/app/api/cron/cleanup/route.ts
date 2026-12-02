@@ -4,13 +4,16 @@
 import { isAuthorizedCron } from "@/lib/cron-auth";
 import { prisma } from "@/server/db";
 import { runCleanup } from "@/server/maintenance/cleanup";
+import { s3PhotoStore } from "@/server/storage/s3";
 import { revalidateTag } from "next/cache";
 
 export async function GET(request: Request): Promise<Response> {
   if (!isAuthorizedCron(request.headers.get("authorization"), process.env.CRON_SECRET)) {
     return Response.json({ error: "unauthorized" }, { status: 401 });
   }
-  const result = await runCleanup(prisma);
+  // Kho ảnh chưa cấu hình (dev không chạy SeaweedFS) → bỏ qua hai bước xóa ảnh, phần còn lại vẫn chạy.
+  const store = process.env.S3_ENDPOINT ? s3PhotoStore() : undefined;
+  const result = await runCleanup(prisma, new Date(), { store });
   // Máy vừa được thả phải hiện lại "đang bán" trên website.
   if (result.releasedDevices > 0 || result.expiredOrders > 0) revalidateTag("devices", { expire: 0 });
   return Response.json({ ok: true, ...result });

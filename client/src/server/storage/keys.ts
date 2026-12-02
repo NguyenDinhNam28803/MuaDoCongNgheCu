@@ -3,7 +3,8 @@ import { randomBytes } from "node:crypto";
 /** id-doc: giấy tờ người bán (bucket riêng tư). device: ảnh máy (bucket công khai, dùng ở P4). */
 export type PhotoKind = "id-doc" | "device";
 
-const PREFIX: Record<PhotoKind, string> = { "id-doc": "id-docs", device: "devices" };
+export const PHOTO_PREFIX: Record<PhotoKind, string> = { "id-doc": "id-docs", device: "devices" };
+const PREFIX = PHOTO_PREFIX;
 
 export function buildPhotoKey(kind: PhotoKind, now: Date = new Date()): string {
   const yyyy = now.getUTCFullYear();

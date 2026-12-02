@@ -1,9 +1,17 @@
 // Kho ảnh S3-compatible (SeaweedFS khi dev, Cloudflare R2 khi chạy thật).
 // Trình duyệt PUT thẳng lên presigned URL; server chỉ cấp URL và kiểm tra key khi lưu.
-import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import {
+  DeleteObjectsCommand,
+  GetObjectCommand,
+  HeadObjectCommand,
+  ListObjectsV2Command,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { getStorageConfig, type StorageConfig } from "./config";
-import { buildPhotoKey, isKeyOfKind, type PhotoKind } from "./keys";
+import { buildPhotoKey, isKeyOfKind, PHOTO_PREFIX, type PhotoKind } from "./keys";
+import type { PhotoStore, StoredObject } from "./store";
 
 export const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
 export const MAX_UPLOAD_BYTES = 2 * 1024 * 1024;
@@ -90,4 +98,33 @@ export async function objectExists(kind: PhotoKind, key: string): Promise<boolea
     if (status === 404 || status === 403) return false;
     throw e;
   }
+}
+
+/** Kho ảnh thật cho job dọn dẹp (liệt kê theo tiền tố của loại ảnh, xóa theo lô ≤ 1000 — giới hạn của S3). */
+export function s3PhotoStore(): PhotoStore {
+  return {
+    async *list(kind: PhotoKind): AsyncIterable<StoredObject> {
+      const { client, cfg } = storage();
+      let token: string | undefined;
+      do {
+        const page = await client.send(
+          new ListObjectsV2Command({ Bucket: bucketFor(kind, cfg), Prefix: `${PHOTO_PREFIX[kind]}/`, ContinuationToken: token }),
+        );
+        for (const o of page.Contents ?? []) {
+          if (o.Key && o.LastModified) yield { key: o.Key, lastModified: o.LastModified };
+        }
+        token = page.IsTruncated ? page.NextContinuationToken : undefined;
+      } while (token);
+    },
+    async delete(kind: PhotoKind, keys: string[]): Promise<void> {
+      const { client, cfg } = storage();
+      for (let i = 0; i < keys.length; i += 1000) {
+        const batch = keys.slice(i, i + 1000);
+        const res = await client.send(
+          new DeleteObjectsCommand({ Bucket: bucketFor(kind, cfg), Delete: { Objects: batch.map((Key) => ({ Key })), Quiet: true } }),
+        );
+        if (res.Errors?.length) throw new StorageError(`Không xóa được ${res.Errors.length} ảnh`);
+      }
+    },
+  };
 }

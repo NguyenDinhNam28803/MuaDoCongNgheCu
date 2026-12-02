@@ -31,6 +31,7 @@ export async function saveShopInfoAction(_prev: FormState, fd: FormData): Promis
       warrantyNewMonths: num("warrantyNewMonths"),
       holdMinutes: num("holdMinutes"),
       staleDays: num("staleDays"),
+      sellerDataMonths: num("sellerDataMonths"),
       bankBin: text("bankBin"),
       bankAccountNo: text("bankAccountNo"),
       bankAccountName: text("bankAccountName"),

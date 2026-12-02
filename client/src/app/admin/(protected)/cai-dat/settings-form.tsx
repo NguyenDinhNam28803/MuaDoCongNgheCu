@@ -55,6 +55,13 @@ export function SettingsForm({ info }: { info: ShopInfo }) {
       <h2 className="pt-2 text-base font-extrabold">Bán hàng online</h2>
       <Field label="Giữ máy cho đơn online (phút)" name="holdMinutes" type="number" defaultValue={v("holdMinutes")} hint="15–1440. Quá thời gian này đơn chưa xác nhận tự hủy, máy về Đang bán." />
       <Field label="Cảnh báo máy tồn quá (ngày)" name="staleDays" type="number" defaultValue={v("staleDays")} />
+      <Field
+        label="Lưu thông tin người bán (tháng)"
+        name="sellerDataMonths"
+        type="number"
+        defaultValue={v("sellerDataMonths")}
+        hint="6–120. Quá hạn, tên, SĐT và ảnh giấy tờ người bán tự xóa (Nghị định 13/2023: chỉ lưu dữ liệu cá nhân khi còn cần)."
+      />
 
       <h2 className="pt-2 text-base font-extrabold">Tài khoản nhận chuyển khoản (VietQR)</h2>
       <p className="-mt-2 text-xs text-muted-foreground">Để trống số tài khoản nếu chưa muốn nhận chuyển khoản — khách chỉ chọn được trả khi nhận máy.</p>

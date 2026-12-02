@@ -24,6 +24,8 @@ export type ShopInfo = {
   bankAccountName: string;
   /** Máy tồn quá số ngày này thì báo cáo cảnh báo */
   staleDays: number;
+  /** Giữ tên/SĐT/ảnh giấy tờ người bán bao nhiêu tháng kể từ ngày nhập, quá hạn tự xóa */
+  sellerDataMonths: number;
 };
 
 export const DEFAULT_SHOP_INFO: ShopInfo = {
@@ -43,6 +45,7 @@ export const DEFAULT_SHOP_INFO: ShopInfo = {
   bankAccountNo: "",
   bankAccountName: "",
   staleDays: 30,
+  sellerDataMonths: 24,
 };
 
 /** Trường số: [nhỏ nhất, lớn nhất, thông báo lỗi]. */
@@ -51,6 +54,7 @@ const NUMBER_FIELDS: Partial<Record<keyof ShopInfo, [number, number, string]>> =
   warrantyNewMonths: [0, 60, "Số tháng bảo hành máy mới không hợp lệ (0–60)"],
   holdMinutes: [15, 1440, "Thời gian giữ máy phải từ 15 đến 1440 phút"],
   staleDays: [1, 365, "Số ngày tồn kho phải từ 1 đến 365"],
+  sellerDataMonths: [6, 120, "Thời hạn lưu thông tin người bán phải từ 6 đến 120 tháng"],
 };
 
 const KEY = "shop.info";
@@ -87,6 +91,7 @@ const storedSchema = z
     bankAccountNo: z.string(),
     bankAccountName: z.string(),
     staleDays: z.number().int().positive(),
+    sellerDataMonths: z.number().int().positive(),
   })
   .partial();
 

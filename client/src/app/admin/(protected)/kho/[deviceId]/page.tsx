@@ -118,6 +118,9 @@ export default async function DevicePage({ params }: PageProps<"/admin/kho/[devi
             {d.acquisition.sellerName && <Row label="Người bán" value={d.acquisition.sellerName} />}
             {d.acquisition.sellerPhone && <Row label="SĐT người bán" value={d.acquisition.sellerPhone} />}
             {d.acquisition.sourceName && <Row label="Nguồn hàng" value={d.acquisition.sourceName} />}
+            {d.acquisition.sellerDataPurgedAt && (
+              <Row label="Thông tin người bán" value={`Đã xóa theo thời hạn lưu (${dateTime.format(d.acquisition.sellerDataPurgedAt)})`} />
+            )}
             <Row label="Tổng phiếu" value={formatVnd(d.acquisition.totalPrice)} />
           </dl>
           {d.acquisition.hasIdDoc && <IdDocButton deviceId={deviceId} />}

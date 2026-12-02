@@ -46,6 +46,8 @@ export type AcquisitionInfo = {
   sourceName: string | null;
   hasIdDoc: boolean;
   totalPrice: bigint;
+  /** Đã xóa tên/SĐT/ảnh giấy tờ người bán vì hết thời hạn lưu (Cài đặt) */
+  sellerDataPurgedAt: Date | null;
 };
 
 /** Một lần nhập của máy (chỉ Chủ xem): nguồn, giá vốn và chi phí riêng của vòng đó. */
@@ -205,6 +207,7 @@ export async function getDeviceDetail(
             sourceName: true,
             sellerIdDocKey: true,
             totalPrice: true,
+            sellerDataPurgedAt: true,
           },
         },
       }),
@@ -251,6 +254,7 @@ export async function getDeviceDetail(
       sourceName: acq.sourceName,
       hasIdDoc: !!acq.sellerIdDocKey,
       totalPrice: acq.totalPrice,
+      sellerDataPurgedAt: acq.sellerDataPurgedAt,
     };
   }
   return detail;

@@ -68,6 +68,8 @@ describe("runCleanup", () => {
       deletedSessions: 1,
       deletedLoginAttempts: 1,
       deletedRateLimitHits: 1,
+      purgedSellerData: null, // không truyền kho ảnh → bỏ qua
+      deletedOrphanPhotos: null,
     });
     expect(await db.device.findUniqueOrThrow({ where: { id: deviceId } })).toMatchObject({ status: "LISTED" });
     expect(await runCleanup(db, at)).toEqual({
@@ -76,6 +78,8 @@ describe("runCleanup", () => {
       deletedSessions: 0,
       deletedLoginAttempts: 0,
       deletedRateLimitHits: 0,
+      purgedSellerData: null,
+      deletedOrphanPhotos: null,
     });
   });
 });

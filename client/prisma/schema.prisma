@@ -197,30 +197,30 @@ model ProductVariant {
 // ───────────── Thiết bị & kho ─────────────
 
 model Device {
-  id            String       @id @default(cuid())
-  imei          String?      @unique
-  serial        String?      @unique
-  variantId     String
-  acquisitionId String?
-  condition     Condition
-  grade         Grade?
+  id              String       @id @default(cuid())
+  imei            String?      @unique
+  serial          String?      @unique
+  variantId       String
+  acquisitionId   String?
+  condition       Condition
+  grade           Grade?
   /// Phân biệt "đã tân trang" và "nguyên trạng" (As Is)
-  isRefurbished Boolean      @default(false)
-  regionCode    String? // VN/A, J/A, LL/A…
-  status        DeviceStatus @default(INTAKE)
-  costPrice     BigInt // giá vốn (giá thu / giá nhập), chỉ OWNER xem
-  listPrice     BigInt?
-  batteryPct    Int?
+  isRefurbished   Boolean      @default(false)
+  regionCode      String? // VN/A, J/A, LL/A…
+  status          DeviceStatus @default(INTAKE)
+  costPrice       BigInt // giá vốn (giá thu / giá nhập), chỉ OWNER xem
+  listPrice       BigInt?
+  batteryPct      Int?
   /// Giữ máy: status = RESERVED và reservedUntil > now(). Hết hạn xử lý "lười".
-  reservedUntil DateTime?
+  reservedUntil   DateTime?
   /// Đơn online đang giữ máy (null khi không giữ) — hủy đơn biết thả đúng máy
   reservedOrderId String?
   /// Khóa lạc quan cho compare-and-set
-  version       Int          @default(0)
-  listedAt      DateTime?
-  soldAt        DateTime?
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
+  version         Int          @default(0)
+  listedAt        DateTime?
+  soldAt          DateTime?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
 
   variant     ProductVariant     @relation(fields: [variantId], references: [id])
   acquisition Acquisition?       @relation(fields: [acquisitionId], references: [id])
@@ -330,22 +330,24 @@ model DeviceCost {
 
 /// Nguồn vào của máy. Thông tin người bán chỉ OWNER xem được.
 model Acquisition {
-  id             String          @id @default(cuid())
-  type           AcquisitionType
-  sellerName     String?
-  sellerPhone    String?
+  id                 String          @id @default(cuid())
+  type               AcquisitionType
+  sellerName         String?
+  sellerPhone        String?
   /// Key ảnh giấy tờ trên bucket riêng (mã hóa, chỉ xem qua URL ký tạm)
-  sellerIdDocKey String?
+  sellerIdDocKey     String?
   /// Người bán đã ký cam kết nguồn gốc
-  originPledged  Boolean         @default(false)
+  originPledged      Boolean         @default(false)
   /// Người bán đồng ý cho lưu thông tin cá nhân (Luật BVDLCN)
-  sellerConsent  Boolean         @default(false)
+  sellerConsent      Boolean         @default(false)
+  /// Đã xóa tên/SĐT/ảnh giấy tờ người bán khi hết thời hạn lưu (Cài đặt → sellerDataMonths)
+  sellerDataPurgedAt DateTime?
   /// Tên nguồn buôn / nhà phân phối (khi không phải thu từ khách lẻ)
-  sourceName     String?
-  totalPrice     BigInt
-  note           String?
-  createdById    String
-  createdAt      DateTime        @default(now())
+  sourceName         String?
+  totalPrice         BigInt
+  note               String?
+  createdById        String
+  createdAt          DateTime        @default(now())
 
   createdBy User          @relation(fields: [createdById], references: [id])
   devices   Device[]
@@ -408,11 +410,11 @@ model OrderEvent {
 /// Máy có serial: deviceId; phụ kiện: variantId + quantity.
 /// Chụp lại giá và báo cáo kiểm định tại thời điểm mua.
 model OrderItem {
-  id                 String  @id @default(cuid())
+  id                 String    @id @default(cuid())
   orderId            String
   deviceId           String?
   variantId          String?
-  quantity           Int     @default(1)
+  quantity           Int       @default(1)
   unitPrice          BigInt
   inspectionReportId String?
   /// Vòng đời trong kho mà máy được bán ra (giá vốn, chi phí của đúng lần đó)

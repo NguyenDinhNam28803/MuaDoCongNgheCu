@@ -1,6 +1,6 @@
 // Tích hợp với kho ảnh thật (SeaweedFS trong docker-compose). Cần: pnpm db:up && pnpm storage:init
 import { describe, expect, it } from "vitest";
-import { createUploadUrl, createViewUrl, objectExists, publicUrl } from "./s3";
+import { createUploadUrl, createViewUrl, objectExists, publicUrl, s3PhotoStore } from "./s3";
 
 const webp = new Uint8Array([0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4]);
 
@@ -30,5 +30,21 @@ describe("S3 round trip", () => {
   it("reports missing objects and foreign keys as absent", async () => {
     expect(await objectExists("device", "devices/2026/11/000000000000000000000000.webp")).toBe(false);
     expect(await objectExists("id-doc", "devices/2026/11/000000000000000000000000.webp")).toBe(false);
+  });
+});
+
+describe("s3PhotoStore (job dọn dẹp)", () => {
+  it("lists uploaded photos with their timestamp under the kind's prefix and deletes them in a batch", async () => {
+    const store = s3PhotoStore();
+    const keys = [await upload("id-doc"), await upload("id-doc")];
+    const listed = new Map<string, Date>();
+    for await (const o of store.list("id-doc")) listed.set(o.key, o.lastModified);
+    for (const k of keys) expect(listed.get(k)).toBeInstanceOf(Date);
+    for (const k of listed.keys()) expect(k.startsWith("id-docs/")).toBe(true);
+
+    await store.delete("id-doc", keys);
+    for (const k of keys) expect(await objectExists("id-doc", k)).toBe(false);
+    // Xóa key không còn tồn tại không phải lỗi (idempotent, job chạy lại an toàn).
+    await expect(store.delete("id-doc", keys)).resolves.toBeUndefined();
   });
 });
