@@ -1,0 +1,79 @@
+# Kiểm tra mỗi lần push/PR: lint + typecheck + unit test, và test tích hợp DB trên PostgreSQL thật.
+# E2E (Playwright) chưa chạy ở đây vì cần kho ảnh S3 — chạy tay theo docs/ONBOARDING.md trước khi merge.
+name: CI
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: client
+
+env:
+  # Giá trị giả cho dev/test — không phải bí mật thật.
+  DATABASE_URL: postgresql://muaban:muaban@localhost:5432/muaban_test?schema=public
+  TEST_DATABASE_URL: postgresql://muaban:muaban@localhost:5432/muaban_test?schema=public
+  S3_ENDPOINT: http://localhost:8333
+  S3_REGION: us-east-1
+  S3_ACCESS_KEY_ID: ci
+  S3_SECRET_ACCESS_KEY: ci-secret
+  S3_PUBLIC_BUCKET: muaban-public
+  S3_PRIVATE_BUCKET: muaban-private
+  S3_PUBLIC_BASE_URL: http://localhost:8333/muaban-public
+  S3_FORCE_PATH_STYLE: "true"
+  SITE_URL: http://localhost:3000
+
+jobs:
+  check:
+    name: Lint, typecheck, unit test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: client/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: client/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+
+  db:
+    name: Test tích hợp DB
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: muaban
+          POSTGRES_PASSWORD: muaban
+          POSTGRES_DB: muaban_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U muaban -d muaban_test"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: client/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: client/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      # Migration cũng tạo unaccent (IF NOT EXISTS); có sẵn trong image postgres chính thức.
+      - run: pnpm test:db
