@@ -72,5 +72,6 @@ thì server **dừng ngay** và log ghi rõ tên biến thiếu (không bao gi�
 
 ## 7. CI
 
-`.github/workflows/ci.yml`: lint + typecheck + unit test, và test tích hợp DB trên `postgres:17`. E2E chưa chạy trong
-CI (cần kho S3) — chạy tay theo `docs/ONBOARDING.md` trước khi merge.
+`.github/workflows/ci.yml`: lint + typecheck + unit test, và test tích hợp DB trên `postgres:17` kèm kho ảnh SeaweedFS
+(chạy bằng `docker run`, cùng image với `docker-compose.yml`). E2E (Playwright) chưa chạy trong CI — chạy tay theo
+`docs/ONBOARDING.md` trước khi merge.
