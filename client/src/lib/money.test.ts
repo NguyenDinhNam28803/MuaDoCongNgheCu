@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatVnd, parseVndInput } from "./money";
+import { MAX_VND, formatVnd, parseVndInput } from "./money";
 
 describe("parseVndInput", () => {
   it.each([
@@ -17,7 +17,13 @@ describe("parseVndInput", () => {
     expect(parseVndInput(input)).toBe(expected);
   });
 
-  it.each([[""], ["abc"], ["-5"], ["15,5"], ["15.5.5tr"], ["1.2345tr"]])("%s → null", (input) => {
+  it("nhận đúng MAX_VND, từ chối giá trị lớn hơn", () => {
+    expect(parseVndInput("1000000000000")).toBe(MAX_VND);
+    expect(parseVndInput("1000000000001")).toBeNull();
+    expect(parseVndInput("1000001tr")).toBeNull();
+  });
+
+  it.each([[""], ["abc"], ["-5"], ["15,5"], ["15.5.5tr"], ["1.2345tr"], ["99999999999999999999"], ["9".repeat(400)]])("%s → null", (input) => {
     expect(parseVndInput(input)).toBeNull();
   });
 });

@@ -1,0 +1,117 @@
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { createUser, resetDb, testDb as db } from "../../../test/db";
+import type { SessionUser } from "../auth/session";
+import { counterSale, createOnlineOrder } from "./service";
+import { findSellableDevice, getOrder, getPublicOrder, listOrders } from "./queries";
+
+beforeEach(resetDb);
+afterAll(() => db.$disconnect());
+
+const NOW = new Date("2026-12-03T03:00:00Z");
+let owner: SessionUser;
+let staff: SessionUser;
+let variantId: string;
+
+const asSession = (u: { id: string; name: string; phone: string; role: "OWNER" | "STAFF" }): SessionUser => ({
+  id: u.id,
+  name: u.name,
+  phone: u.phone,
+  role: u.role,
+});
+
+beforeEach(async () => {
+  owner = asSession(await createUser({ role: "OWNER" }));
+  staff = asSession(await createUser({ role: "STAFF" }));
+  const p = await db.product.create({
+    data: { slug: "ip13", name: "iPhone 13", brand: "Apple", category: "PHONE", variants: { create: { sku: "IP13", storage: "128GB" } } },
+    include: { variants: true },
+  });
+  variantId = p.variants[0].id;
+});
+
+async function listed(imei: string, over: Record<string, unknown> = {}) {
+  const d = await db.device.create({
+    data: { variantId, imei, condition: "USED", grade: "A", costPrice: 6_000_000n, listPrice: 9_000_000n, status: "LISTED", ...over },
+  });
+  const cycle = await db.deviceCycle.findFirstOrThrow({ where: { deviceId: d.id } });
+  await db.deviceCost.create({ data: { deviceId: d.id, cycleId: cycle.id, type: "REFURBISH", amount: 500_000n } });
+  return d;
+}
+
+const sale = (deviceIds: string[]) => ({
+  customerName: "Nguyễn Văn A",
+  customerPhone: "0912345678",
+  paymentMethod: "CASH" as const,
+  deviceIds,
+  accessories: [],
+});
+
+describe("getOrder", () => {
+  it("owner sees cost and profit of the sold cycle; staff gets no cost keys at all", async () => {
+    const d = await listed("490154203237518");
+    const { orderId } = await counterSale(db, staff, sale([d.id]), { now: NOW });
+
+    const forOwner = await getOrder(db, owner, orderId);
+    expect(forOwner?.lines[0]).toMatchObject({ kind: "device", imei: "490154203237518", cost: 6_500_000n, profit: 2_500_000n });
+    expect(forOwner?.profit).toBe(2_500_000n);
+    expect(forOwner?.warranties).toHaveLength(1);
+
+    const forStaff = await getOrder(db, staff, orderId);
+    expect(forStaff?.lines[0]).not.toHaveProperty("cost");
+    expect(forStaff?.lines[0]).not.toHaveProperty("profit");
+    expect(forStaff).not.toHaveProperty("profit");
+    expect(JSON.stringify(forStaff, (_, v) => (typeof v === "bigint" ? String(v) : v))).not.toContain("6000000");
+  });
+});
+
+describe("listOrders", () => {
+  it("filters by status/channel and searches by code, phone and name", async () => {
+    const a = await listed("490154203237518");
+    const b = await listed("490154203237526");
+    const sold = await counterSale(db, staff, sale([a.id]), { now: NOW });
+    await createOnlineOrder(
+      db,
+      { deviceId: b.id, customerName: "Trần Thị B", customerPhone: "0987654321", delivery: "PICKUP", paymentMethod: "COD" },
+      { now: NOW },
+    );
+
+    expect((await listOrders(db, staff, {})).total).toBe(2);
+    expect((await listOrders(db, staff, { status: "PENDING" })).items.map((o) => o.customerName)).toEqual(["Trần Thị B"]);
+    expect((await listOrders(db, staff, { channel: "COUNTER" })).items[0].code).toBe(sold.code);
+    expect((await listOrders(db, staff, { q: sold.code.toLowerCase() })).total).toBe(1);
+    expect((await listOrders(db, staff, { q: "0987 654 321" })).total).toBe(1);
+    expect((await listOrders(db, staff, { q: "trần" })).total).toBe(1);
+  });
+});
+
+describe("getPublicOrder", () => {
+  it("returns a minimal DTO by token only; junk tokens never hit a match", async () => {
+    const d = await listed("490154203237518");
+    const r = await createOnlineOrder(
+      db,
+      { deviceId: d.id, customerName: "Khách", customerPhone: "0987654321", delivery: "PICKUP", paymentMethod: "BANK_TRANSFER" },
+      { now: NOW },
+    );
+    const pub = await getPublicOrder(db, r.accessToken);
+    expect(pub).toMatchObject({ code: r.code, status: "PENDING", delivery: "PICKUP", totalAmount: 9_000_000n });
+    expect(Object.keys(pub!)).not.toContain("id");
+    expect(JSON.stringify(pub, (_, v) => (typeof v === "bigint" ? String(v) : v))).not.toContain("490154203237518");
+    expect(await getPublicOrder(db, "x")).toBeNull();
+    expect(await getPublicOrder(db, r.accessToken.slice(0, -1) + "A")).toBeNull();
+  });
+});
+
+describe("findSellableDevice", () => {
+  it("finds a listed device by scanned IMEI; explains why others cannot be sold", async () => {
+    const d = await listed("490154203237518");
+    expect(await findSellableDevice(db, staff, "IMEI 490154203237518", NOW)).toMatchObject({
+      device: { id: d.id, listPrice: 9_000_000n, name: "iPhone 13" },
+    });
+    await listed("490154203237526", { status: "INSPECTING", listPrice: null });
+    expect(await findSellableDevice(db, staff, "490154203237526", NOW)).toEqual({ error: "Máy chưa lên kệ (chưa kiểm định xong)" });
+    expect(await findSellableDevice(db, staff, "353456789012348", NOW)).toEqual({ error: "Không tìm thấy máy trong kho" });
+
+    await counterSale(db, staff, sale([d.id]), { now: NOW });
+    expect(await findSellableDevice(db, staff, "490154203237518", NOW)).toEqual({ error: "Máy này đã bán" });
+  });
+});

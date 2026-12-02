@@ -2,15 +2,18 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
 import { Suspense } from "react";
-import { AlertTriangle, Check, ChevronDown, MessageCircle, Phone } from "lucide-react";
+import { AlertTriangle, CalendarCheck, Check, ChevronDown, MessageCircle, Phone } from "lucide-react";
 import { VerifiedStamp } from "@/components/brand/logo";
+import { ShareButton } from "@/components/shop/share-button";
 import { conditionBadges, DeviceGrid, deviceHref, PhotoPlaceholder } from "@/components/shop/device-card";
 import { buttonVariants } from "@/components/ui/button";
 import { formatVnd } from "@/lib/money";
+import { shareText, shareTitle } from "@/lib/share";
 import { siteUrl } from "@/lib/site-url";
 import { deviceDetail, shopInfo, similarDevices } from "@/lib/shop-data";
 import { GRADE_CRITERIA } from "@/server/inspection/templates";
 import { parseDeviceParam, type PublicDeviceDetail } from "@/server/shop/queries";
+import { serializeJsonLd } from "@/lib/json-ld";
 
 const dateFmt = new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium", timeZone: "Asia/Ho_Chi_Minh" });
 
@@ -22,7 +25,7 @@ export async function generateMetadata({ params }: PageProps<"/may/[slug]">): Pr
     title,
     description: `${title} — ${formatVnd(d.listPrice)}. ${d.batteryPct !== null ? `Pin ${d.batteryPct}%. ` : ""}Ảnh thật, báo cáo kiểm định chi tiết.`,
     alternates: { canonical: deviceHref(d) },
-    openGraph: { images: d.photos.slice(0, 1) },
+    // og:image do opengraph-image.tsx cùng thư mục sinh ra (ảnh ghép giá + tình trạng).
     robots: d.status === "sold" ? { index: false } : undefined,
   };
 }
@@ -91,7 +94,7 @@ async function DeviceView({ params }: { params: PageProps<"/may/[slug]">["params
 
   return (
     <div className="flex flex-col gap-10 pb-24 lg:pb-0">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd(d, shop.name)) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd(d, shop.name)) }} />
 
       <article className="flex flex-col gap-8 lg:grid lg:grid-cols-2 lg:items-start">
         <section aria-label="Ảnh thật của máy" className="flex flex-col gap-2">
@@ -131,10 +134,16 @@ async function DeviceView({ params }: { params: PageProps<"/may/[slug]">["params
               {d.regionCode && <span className="rounded-full bg-muted px-3 py-1 font-mono text-[13px]">{d.regionCode}</span>}
             </div>
             <p className="pt-1 text-3xl font-extrabold text-brand">{formatVnd(d.listPrice)}</p>
+            {d.status === "available" && (
+              <Link href={`/dat-hang/${d.id}`} className={buttonVariants({ className: "mt-1 h-12 gap-2 rounded-xl bg-brand text-base text-white hover:bg-brand/90" })}>
+                <CalendarCheck className="size-4" aria-hidden /> Đặt giữ máy — trả tiền khi nhận
+              </Link>
+            )}
             {d.status === "reserved" && (
               <p className="rounded-xl bg-warn-soft px-3.5 py-2.5 text-sm text-warn-ink">Đang có khách giữ máy — liên hệ để xếp hàng chờ.</p>
             )}
             <p className="font-mono text-[13px] text-muted-foreground">Mã máy: {code}</p>
+            <ShareButton url={siteUrl(deviceHref(d))} title={shareTitle(d)} text={shareText(d, shop.name)} />
           </div>
 
           <div className="fixed inset-x-0 bottom-0 z-20 flex gap-2.5 border-t bg-surface p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:static lg:border-0 lg:bg-transparent lg:p-0">

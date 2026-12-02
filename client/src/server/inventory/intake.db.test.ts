@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { createUser, resetDb, testDb as db } from "../../../test/db";
+import { createUser, resetDb, testDb as db, TEST_OWNER } from "../../../test/db";
 import type { SessionUser } from "../auth/session";
 import { createProduct, getProduct } from "../catalog/products";
 import { IntakeRuleError } from "./errors";
@@ -20,14 +20,14 @@ let accessoryId: string;
 beforeEach(async () => {
   const u = await createUser({ role: "STAFF", name: "Nhân viên" });
   actor = { id: u.id, name: u.name, phone: u.phone, role: u.role };
-  const p = await createProduct(db, {
+  const p = await createProduct(db, TEST_OWNER, {
     name: "iPhone 13",
     brand: "Apple",
     category: "PHONE",
     firstVariant: { storage: "128GB", isSerialized: true, referencePrice: 7_500_000n, newPrice: null },
   });
   variantId = (await getProduct(db, p.productId))!.variants[0].id;
-  const a = await createProduct(db, {
+  const a = await createProduct(db, TEST_OWNER, {
     name: "Củ sạc",
     brand: "OEM",
     category: "ACCESSORY",
@@ -164,6 +164,42 @@ describe("intakeDevices — device rules", () => {
   });
 });
 
+describe("concurrent intakes (double-submit, two staff)", () => {
+  it("same new IMEI twice at once: one succeeds, the other is a rule error and nothing half-written", async () => {
+    const results = await Promise.allSettled([
+      intakeDevices(db, actor, tradeIn(), exists),
+      intakeDevices(db, actor, tradeIn(), exists),
+    ]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const rejected = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
+    expect(rejected.reason).toBeInstanceOf(IntakeRuleError);
+    expect(await db.device.count()).toBe(1);
+    expect(await db.acquisition.count()).toBe(1);
+  });
+
+  it("same sold device bought back twice at once: one succeeds, the other is a rule error", async () => {
+    await db.device.create({
+      data: { variantId, imei: IMEI, condition: "USED", costPrice: 6_000_000n, status: "SOLD", events: { create: [{ toStatus: "SOLD" }] } },
+    });
+    const results = await Promise.allSettled([
+      intakeDevices(db, actor, tradeIn(), exists),
+      intakeDevices(db, actor, tradeIn(), exists),
+    ]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const rejected = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
+    expect(rejected.reason).toBeInstanceOf(IntakeRuleError);
+    expect(await db.acquisition.count()).toBe(1);
+  });
+
+  it("caps devices per slip and text lengths", async () => {
+    const many = Array.from({ length: 51 }, () => ({ variantId, imei: IMEI, condition: "USED" as const, costPrice: 1n }));
+    await expect(intakeDevices(db, actor, tradeIn({ devices: many }), exists)).rejects.toThrow(err("Mỗi phiếu tối đa 50 máy"));
+    await expect(intakeDevices(db, actor, tradeIn({ note: "x".repeat(1001) }), exists)).rejects.toThrow(
+      err("Ghi chú tối đa 1000 ký tự"),
+    );
+  });
+});
+
 describe("buyback of a sold device", () => {
   it("reuses the device record, keeps history, resets inspection fields", async () => {
     const old = await db.device.create({
@@ -184,6 +220,39 @@ describe("buyback of a sold device", () => {
     const d = await db.device.findUniqueOrThrow({ where: { id: old.id }, include: { events: true } });
     expect(d).toMatchObject({ status: "INTAKE", costPrice: 7_000_000n, grade: null, batteryPct: null, listPrice: null, acquisitionId: r.acquisitionId });
     expect(d.events).toHaveLength(3);
+  });
+
+  it("keeps the first acquisition and its costs in cycle 1; buyback opens cycle 2 (lỗi C2)", async () => {
+    // Lần 1: thu từ khách A, tân trang 300k, rồi bán.
+    const first = await intakeDevices(db, actor, tradeIn(), exists);
+    const deviceId = first.deviceIds[0];
+    const c1 = await db.deviceCycle.findFirstOrThrow({ where: { deviceId } });
+    expect(c1).toMatchObject({ seq: 1, acquisitionId: first.acquisitionId, costPrice: 7_000_000n, endedAt: null });
+    await db.deviceCost.create({ data: { deviceId, cycleId: c1.id, type: "REFURBISH", amount: 300_000n } });
+    await db.device.update({ where: { id: deviceId }, data: { status: "SOLD" } });
+
+    // Lần 2: mua lại từ khách B với giá khác.
+    const second = await intakeDevices(
+      db,
+      actor,
+      tradeIn({
+        seller: { name: "Trần Thị B", phone: "0987654321", idDocKey: DOC, originPledged: true, consent: true },
+        devices: [{ variantId, imei: IMEI, condition: "USED", costPrice: 5_500_000n }],
+      }),
+      exists,
+    );
+
+    const cycles = await db.deviceCycle.findMany({ where: { deviceId }, orderBy: { seq: "asc" }, include: { costs: true, acquisition: true } });
+    expect(cycles).toHaveLength(2);
+    expect(cycles[0]).toMatchObject({ seq: 1, acquisitionId: first.acquisitionId, costPrice: 7_000_000n });
+    expect(cycles[0].endedAt).not.toBeNull();
+    expect(cycles[0].acquisition?.sellerName).toBe("Nguyễn Văn A"); // nguồn gốc người bán đầu còn nguyên
+    expect(cycles[0].costs.map((c) => c.amount)).toEqual([300_000n]);
+    expect(cycles[1]).toMatchObject({ seq: 2, acquisitionId: second.acquisitionId, costPrice: 5_500_000n, endedAt: null });
+    expect(cycles[1].costs).toHaveLength(0); // chi phí lần trước không tính vào vòng mới
+
+    const d = await db.device.findUniqueOrThrow({ where: { id: deviceId } });
+    expect(d).toMatchObject({ acquisitionId: second.acquisitionId, costPrice: 5_500_000n });
   });
 
   it("warns when the IMEI was taken in twice within 90 days", async () => {

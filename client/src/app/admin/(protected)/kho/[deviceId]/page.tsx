@@ -118,9 +118,45 @@ export default async function DevicePage({ params }: PageProps<"/admin/kho/[devi
             {d.acquisition.sellerName && <Row label="Người bán" value={d.acquisition.sellerName} />}
             {d.acquisition.sellerPhone && <Row label="SĐT người bán" value={d.acquisition.sellerPhone} />}
             {d.acquisition.sourceName && <Row label="Nguồn hàng" value={d.acquisition.sourceName} />}
+            {d.acquisition.sellerDataPurgedAt && (
+              <Row label="Thông tin người bán" value={`Đã xóa theo thời hạn lưu (${dateTime.format(d.acquisition.sellerDataPurgedAt)})`} />
+            )}
             <Row label="Tổng phiếu" value={formatVnd(d.acquisition.totalPrice)} />
           </dl>
           {d.acquisition.hasIdDoc && <IdDocButton deviceId={deviceId} />}
+        </section>
+      )}
+
+      {d.cycles && d.cycles.length > 1 && (
+        <section aria-labelledby="cycles-heading" className="flex flex-col gap-2 rounded-2xl border bg-card p-4">
+          <div className="flex items-center justify-between">
+            <h2 id="cycles-heading" className="text-base font-extrabold">
+              Các lần nhập ({d.cycles.length})
+            </h2>
+            <span className="text-[11px] font-bold tracking-wider text-muted-foreground">CHỈ CHỦ XEM</span>
+          </div>
+          <ol className="flex flex-col divide-y">
+            {d.cycles.map((c) => (
+              <li key={c.seq} className="flex flex-col gap-0.5 py-2 text-sm">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="font-bold">
+                    Lần {c.seq}
+                    {c.endedAt === null && <span className="ml-1.5 text-xs font-semibold text-primary">hiện tại</span>}
+                  </span>
+                  <span className="text-xs text-muted-foreground">{dateTime.format(c.startedAt)}</span>
+                </div>
+                <span className="text-muted-foreground">
+                  {c.acquisitionType ? ACQUISITION_LABEL[c.acquisitionType] : "Không rõ nguồn"}
+                  {c.sellerName && ` · ${c.sellerName}`}
+                  {c.sourceName && ` · ${c.sourceName}`}
+                </span>
+                <span>
+                  Vốn {formatVnd(c.costPrice)}
+                  {c.extraCosts > 0n && ` · chi phí thêm ${formatVnd(c.extraCosts)}`}
+                </span>
+              </li>
+            ))}
+          </ol>
         </section>
       )}
 

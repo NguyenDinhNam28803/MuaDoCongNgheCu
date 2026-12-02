@@ -44,6 +44,51 @@ describe("authenticate", () => {
     expect(r.ok).toBe(true);
   });
 
+  it("failures from one IP do not lock the owner out on another IP", async () => {
+    await createUser({ phone: PHONE, password: "doimatkhau" });
+    const now = new Date("2026-11-14T08:00:00Z");
+    for (let i = 0; i < 5; i++) await authenticate(db, PHONE, "sai", now, "203.0.113.9");
+    const later = new Date(now.getTime() + MIN);
+    expect(await authenticate(db, PHONE, "doimatkhau", later, "203.0.113.9")).toEqual({ ok: false, reason: "locked" });
+    expect((await authenticate(db, PHONE, "doimatkhau", later, "198.51.100.7")).ok).toBe(true);
+  });
+
+  it("hammering from an already-locked IP does not push the phone into the global lock", async () => {
+    await createUser({ phone: PHONE, password: "doimatkhau" });
+    const now = new Date("2026-11-14T08:00:00Z");
+    for (let i = 0; i < 100; i++) await authenticate(db, PHONE, "sai", now, "203.0.113.9");
+    expect(await db.loginAttempt.count()).toBe(5);
+    expect((await authenticate(db, PHONE, "doimatkhau", new Date(now.getTime() + MIN), "198.51.100.7")).ok).toBe(true);
+  });
+
+  it("locks the phone everywhere after 30 failures spread across IPs", async () => {
+    await createUser({ phone: PHONE, password: "doimatkhau" });
+    const now = new Date("2026-11-14T08:00:00Z");
+    for (let i = 0; i < 30; i++) await authenticate(db, PHONE, "sai", now, `203.0.113.${i}`);
+    expect(await authenticate(db, PHONE, "doimatkhau", new Date(now.getTime() + MIN), "198.51.100.7")).toEqual({
+      ok: false,
+      reason: "locked",
+    });
+  });
+
+  it("unknown phones still pay the scrypt cost (no timing oracle for existing accounts)", async () => {
+    await createUser({ phone: PHONE, password: "doimatkhau" });
+    const time = async (phone: string) => {
+      const t = performance.now();
+      for (let i = 0; i < 3; i++) await authenticate(db, phone, "sai-mat-khau");
+      return performance.now() - t;
+    };
+    await time("0911111111"); // làm nóng hash giả
+    const known = await time(PHONE);
+    const unknown = await time("0911111111");
+    expect(unknown).toBeGreaterThan(known * 0.4);
+  });
+
+  it("over-long passwords are rejected without hashing them", async () => {
+    await createUser({ phone: PHONE, password: "doimatkhau" });
+    expect(await authenticate(db, PHONE, "x".repeat(10_000))).toEqual({ ok: false, reason: "invalid" });
+  });
+
   it("rejects a deactivated user with the right password", async () => {
     await createUser({ phone: PHONE, password: "doimatkhau", active: false });
     expect(await authenticate(db, PHONE, "doimatkhau")).toEqual({ ok: false, reason: "invalid" });

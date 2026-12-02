@@ -48,3 +48,6 @@ next-env.d.ts
 /.next-e2e/
 /test-results/
 /playwright-report/
+
+# cấu hình cục bộ (vd. Playwright trỏ tới Chromium khi máy không có Chrome)
+*.local.config.ts

@@ -5,8 +5,9 @@ import { formatVnd } from "@/lib/money";
 import type { Db } from "../db";
 import { assertCan } from "../auth/permissions";
 import type { SessionUser } from "../auth/session";
+import { openCycleId } from "../devices/cycles";
 import { transition, transitionInTx } from "../devices/service";
-import { isKeyOfKind, type PhotoKind } from "../storage/keys";
+import { isKeyOfKind, type PhotoKind, thumbKeyOf } from "../storage/keys";
 import { objectExists as s3ObjectExists } from "../storage/s3";
 import { InspectionRuleError } from "./errors";
 import { TEMPLATE_VERSION, checklistFor, type ChecklistResult } from "./templates";
@@ -34,6 +35,10 @@ export type InspectionDeps = {
 };
 
 const RESULTS = new Set(["ok", "issue", "na"]);
+export const MAX_NOTES = 1000;
+export const MAX_ITEM_NOTE = 300;
+export const MAX_REPLACED_PARTS = 20;
+export const MAX_SHORT_TEXT = 100;
 const fail = (m: string): never => {
   throw new InspectionRuleError(m);
 };
@@ -54,6 +59,29 @@ async function loadDevice(db: Db, deviceId: string) {
 async function assertPhotosUploaded(keys: string[], exists: NonNullable<InspectionDeps["objectExists"]>) {
   const results = await Promise.all([...new Set(keys)].map((k) => exists("device", k)));
   if (results.some((ok) => !ok)) fail("Có ảnh chưa tải lên xong, vui lòng chụp lại");
+}
+
+/**
+ * Ảnh trong hộ chiếu phải là ảnh chụp cho chính máy này. Key ảnh máy công khai trên website, nên nếu chỉ kiểm tra
+ * "ảnh có tồn tại" thì có thể lấy ảnh đẹp của máy khác gắn vào — đúng loại gian lận hộ chiếu cần chống.
+ */
+async function assertPhotosNotFromOtherDevice(db: Db, deviceId: string, keys: string[]) {
+  if (keys.length === 0) return;
+  const used = await db.inspectionReport.findFirst({
+    where: { deviceId: { not: deviceId }, photoKeys: { hasSome: keys } },
+    select: { id: true },
+  });
+  if (used) fail("Có ảnh thuộc báo cáo của máy khác, vui lòng chụp ảnh của máy này");
+}
+
+function checkLengths(input: InspectionInput) {
+  if ((input.notes?.length ?? 0) > MAX_NOTES) fail(`Ghi chú tối đa ${MAX_NOTES} ký tự`);
+  if ((input.regionCode?.length ?? 0) > MAX_SHORT_TEXT) fail("Mã vùng không hợp lệ");
+  if (input.replacedParts.length > MAX_REPLACED_PARTS) fail(`Tối đa ${MAX_REPLACED_PARTS} linh kiện đã thay`);
+  if (input.replacedParts.some((p) => p.length > MAX_SHORT_TEXT)) fail(`Tên linh kiện tối đa ${MAX_SHORT_TEXT} ký tự`);
+  if (input.checklist.some((c) => (c.note?.length ?? 0) > MAX_ITEM_NOTE)) {
+    fail(`Ghi chú từng mục tối đa ${MAX_ITEM_NOTE} ký tự`);
+  }
 }
 
 /** INTAKE / RETURNED → INSPECTING. */
@@ -104,9 +132,15 @@ export async function submitInspection(
   }
   if (photoKeys.some((k) => !isKeyOfKind(k, "device"))) fail("Ảnh không hợp lệ");
   checkBattery(input.batteryPct);
+  checkLengths(input);
   const checklist = normalizeChecklist(device.variant.product.category, input.checklist);
 
-  await assertPhotosUploaded(photoKeys, deps.objectExists ?? s3ObjectExists);
+  const exists = deps.objectExists ?? s3ObjectExists;
+  await assertPhotosUploaded(photoKeys, exists);
+  await assertPhotosNotFromOtherDevice(db, deviceId, photoKeys);
+  // Thiếu bản thu nhỏ (trình duyệt cũ, tải lỗi giữa chừng) không chặn kiểm định: website dùng ảnh gốc.
+  const hasThumbs =
+    photoKeys.length > 0 && (await Promise.all(photoKeys.map((k) => exists("device", thumbKeyOf(k))))).every(Boolean);
 
   const to: DeviceStatus =
     input.decision === "LIST" ? "LISTED" : input.decision === "REFURBISH" ? "REFURBISHING" : "REJECTED";
@@ -123,6 +157,7 @@ export async function submitInspection(
         grade,
         replacedParts: input.replacedParts.map((p) => p.trim()).filter(Boolean),
         photoKeys,
+        hasThumbs,
         accountLocked: input.accountLocked,
         dataWiped: input.dataWiped,
         passed: input.decision !== "REJECT",
@@ -184,6 +219,7 @@ export async function finishRefurbish(
         grade: latest!.grade,
         replacedParts,
         photoKeys: latest!.photoKeys,
+        hasThumbs: latest!.hasThumbs,
         accountLocked: latest!.accountLocked,
         dataWiped: latest!.dataWiped,
         passed: true,
@@ -191,7 +227,9 @@ export async function finishRefurbish(
       },
     });
     if (input.cost > 0n) {
-      await tx.deviceCost.create({ data: { deviceId, type: "REFURBISH", amount: input.cost, note } });
+      // Chi phí thuộc vòng hiện tại: lần mua lại sau sẽ có vòng mới, không cộng dồn chi phí cũ.
+      const cycleId = await openCycleId(tx, deviceId);
+      await tx.deviceCost.create({ data: { deviceId, cycleId, type: "REFURBISH", amount: input.cost, note } });
     }
     await transitionInTx(tx, {
       deviceId,
@@ -208,12 +246,17 @@ export async function finishRefurbish(
 export async function updateListPrice(db: Db, actor: SessionUser, deviceId: string, price: bigint): Promise<void> {
   assertCan(actor.role, "device.editPrice");
   if (price <= 0n) fail("Giá bán không hợp lệ");
-  const device = await db.device.findUnique({ where: { id: deviceId }, select: { status: true, listPrice: true } });
-  if (!device || (device.status !== "LISTED" && device.status !== "RESERVED")) fail("Chỉ đổi giá máy đang bán");
 
   await db.$transaction(async (tx) => {
+    // Đọc giá cũ và version trong giao dịch, rồi cập nhật kèm điều kiện version: nếu người khác vừa đổi giá
+    // (hay máy vừa bị bán) thì 0 dòng được cập nhật — nhật ký "giá cũ → giá mới" không bao giờ ghi sai giá cũ.
+    const device = await tx.device.findUnique({
+      where: { id: deviceId },
+      select: { status: true, listPrice: true, version: true },
+    });
+    if (!device || (device.status !== "LISTED" && device.status !== "RESERVED")) fail("Chỉ đổi giá máy đang bán");
     const { count } = await tx.device.updateMany({
-      where: { id: deviceId, status: device!.status },
+      where: { id: deviceId, version: device!.version },
       data: { listPrice: price, version: { increment: 1 } },
     });
     if (count === 0) fail("Máy vừa thay đổi, vui lòng tải lại");

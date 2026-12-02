@@ -13,7 +13,7 @@ export function AddVariantForm({ productId, isSerialized }: { productId: string;
   return (
     <form action={formAction} className="flex flex-col gap-3">
       <input type="hidden" name="isSerialized" value={String(isSerialized)} />
-      <VariantFields isSerialized={isSerialized} />
+      <VariantFields isSerialized={isSerialized} values={state.values} />
       <FormError error={state.error} />
       <Button type="submit" disabled={pending} className="h-11">
         Thêm biến thể

@@ -1,7 +1,8 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import type { AcquisitionType, Condition } from "@/generated/prisma/enums";
+import { formValues, type FormValues } from "@/lib/form-values";
 import { parseVndInput } from "@/lib/money";
 import { parseIdentifier } from "@/lib/device-id";
 import { requirePermission } from "@/lib/auth/dal";
@@ -31,6 +32,8 @@ export async function searchVariantsAction(q: string): Promise<VariantSearchResu
 
 export type IntakeState = {
   error?: string;
+  /** Giá trị vừa gửi, trả lại khi lỗi để form không xóa trắng (xem lib/form-values.ts) */
+  values?: FormValues;
   warnings?: string[];
   done?: { acquisitionId: string; count: number };
 };
@@ -41,7 +44,7 @@ const text = (fd: FormData, key: string) => String(fd.get(key) ?? "").trim();
 export async function intakeAction(_prev: IntakeState, fd: FormData): Promise<IntakeState> {
   const actor = await requirePermission("device.intake");
   const type = text(fd, "type") as AcquisitionType;
-  if (!TYPES.includes(type)) return { error: "Chọn nguồn nhập" };
+  if (!TYPES.includes(type)) return { error: "Chọn nguồn nhập", values: formValues(fd) };
 
   try {
     const devices: IntakeDeviceInput[] = fd.getAll("row").map((value, i) => {
@@ -76,10 +79,12 @@ export async function intakeAction(_prev: IntakeState, fd: FormData): Promise<In
       note: text(fd, "note"),
       devices,
     });
+    // Máy mua lại (SOLD → INTAKE) phải biến khỏi website ngay, không chờ cache hết hạn.
+    updateTag("devices");
     revalidatePath("/admin/kho");
     return { done: { acquisitionId: result.acquisitionId, count: result.deviceIds.length }, warnings: result.warnings };
   } catch (e) {
-    if (e instanceof IntakeRuleError) return { error: e.message };
+    if (e instanceof IntakeRuleError) return { error: e.message, values: formValues(fd) };
     throw e;
   }
 }

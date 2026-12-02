@@ -39,7 +39,7 @@ export type Tx = Prisma.TransactionClient;
  */
 export async function transitionInTx(
   tx: Tx,
-  input: TransitionInput & { data?: Prisma.DeviceUpdateManyMutationInput },
+  input: TransitionInput & { data?: Prisma.DeviceUncheckedUpdateManyInput },
 ): Promise<void> {
   const { deviceId, from, to, expectedVersion, actorId = null, reason } = input;
   const now = input.now ?? new Date();
@@ -54,11 +54,12 @@ export async function transitionInTx(
     assertInspectionGate(latest);
   }
 
-  const data: Prisma.DeviceUpdateManyMutationInput = {
+  const data: Prisma.DeviceUncheckedUpdateManyInput = {
     ...input.data,
     status: to,
     version: { increment: 1 },
     reservedUntil: null,
+    reservedOrderId: null,
   };
   if (to === "LISTED") data.listedAt = now;
   if (to === "SOLD") data.soldAt = now;
@@ -86,6 +87,8 @@ export async function transition(db: Db, input: TransitionInput): Promise<void> 
 export interface ReserveInput {
   deviceId: string;
   holdMinutes: number;
+  /** Đơn online đang giữ máy (để hủy đơn thả đúng máy) */
+  orderId?: string | null;
   actorId?: string | null;
   reason?: string;
   now?: Date;
@@ -96,45 +99,72 @@ export interface ReserveInput {
  * chỉ một trong các yêu cầu đồng thời thành công; số dòng cập nhật = 0 → DeviceConflictError.
  */
 export async function reserveDevice(db: Db, input: ReserveInput): Promise<{ reservedUntil: Date }> {
+  return db.$transaction((tx) => reserveDeviceInTx(tx, input));
+}
+
+/** Như reserveDevice, nhưng chạy trong giao dịch có sẵn (vd. tạo đơn online + giữ máy là một thao tác). */
+export async function reserveDeviceInTx(tx: Tx, input: ReserveInput): Promise<{ reservedUntil: Date }> {
   const now = input.now ?? new Date();
   const reservedUntil = new Date(now.getTime() + input.holdMinutes * 60_000);
 
-  await db.$transaction(async (tx) => {
-    const { count } = await tx.device.updateMany({
-      where: { id: input.deviceId, ...availableForSaleWhere(now) },
-      data: { status: "RESERVED", reservedUntil, version: { increment: 1 } },
-    });
-    if (count === 0) throw new DeviceConflictError(input.deviceId);
+  // Ghi đúng trạng thái trước đó: LISTED, hoặc RESERVED đã quá hạn (giữ lại sau khi hết hạn giữ).
+  const current = await tx.device.findUnique({ where: { id: input.deviceId }, select: { status: true } });
+  if (!current) throw new DeviceConflictError(input.deviceId);
+  const { count } = await tx.device.updateMany({
+    where: { id: input.deviceId, status: current.status, ...availableForSaleWhere(now) },
+    data: { status: "RESERVED", reservedUntil, reservedOrderId: input.orderId ?? null, version: { increment: 1 } },
+  });
+  if (count === 0) throw new DeviceConflictError(input.deviceId);
 
-    await tx.deviceEvent.create({
-      data: {
-        deviceId: input.deviceId,
-        fromStatus: "LISTED",
-        toStatus: "RESERVED",
-        actorId: input.actorId ?? null,
-        reason: input.reason ?? `Giữ máy đến ${reservedUntil.toISOString()}`,
-      },
-    });
+  await tx.deviceEvent.create({
+    data: {
+      deviceId: input.deviceId,
+      fromStatus: current.status,
+      toStatus: "RESERVED",
+      actorId: input.actorId ?? null,
+      reason: input.reason ?? `Giữ máy đến ${reservedUntil.toISOString()}`,
+    },
   });
 
   return { reservedUntil };
 }
 
 /** Cron dọn dẹp: đưa máy giữ quá hạn về LISTED. Trả về số máy đã dọn. */
+/**
+ * Hết hạn giữ máy được xử lý "lười": máy RESERVED quá hạn được coi như đang bán. Khi máy đó được bán/giữ cho khách
+ * khác (hoặc cron thả máy), đơn cũ vẫn đang ôm dòng đơn của máy → hủy đơn cũ ngay trong giao dịch này,
+ * nếu không ràng buộc "một máy chỉ ở một dòng đơn còn hiệu lực" sẽ chặn mọi lần bán sau.
+ */
+export async function releaseStaleHoldInTx(tx: Tx, staleOrderId: string, now: Date): Promise<void> {
+  const stale = await tx.order.findUnique({ where: { id: staleOrderId }, select: { paymentStatus: true } });
+  // Khách đã chuyển khoản mà hết hạn giữ: hệ thống không tự hoàn tiền được → giữ PAID và ghi rõ để chủ shop xử lý.
+  const paid = stale?.paymentStatus === "PAID";
+  const reason = paid ? "Hết thời gian giữ máy — khách ĐÃ chuyển khoản, cần hoàn tiền" : "Hết thời gian giữ máy";
+  const { count } = await tx.order.updateMany({
+    where: { id: staleOrderId, status: { in: ["PENDING", "CONFIRMED"] } },
+    data: { status: "CANCELLED", cancelReason: reason },
+  });
+  await tx.orderItem.updateMany({ where: { orderId: staleOrderId, releasedAt: null }, data: { releasedAt: now } });
+  if (count > 0) {
+    await tx.orderEvent.create({ data: { orderId: staleOrderId, toStatus: "CANCELLED", reason: `${reason}, máy đã được thả` } });
+  }
+}
+
 export async function releaseExpiredReservations(db: Db, now = new Date()): Promise<number> {
   const expired = await db.device.findMany({
     where: { status: "RESERVED", reservedUntil: { lt: now } },
-    select: { id: true },
+    select: { id: true, reservedOrderId: true },
   });
 
   let released = 0;
-  for (const { id } of expired) {
+  for (const { id, reservedOrderId } of expired) {
     await db.$transaction(async (tx) => {
       const { count } = await tx.device.updateMany({
         where: { id, status: "RESERVED", reservedUntil: { lt: now } },
-        data: { status: "LISTED", reservedUntil: null, version: { increment: 1 } },
+        data: { status: "LISTED", reservedUntil: null, reservedOrderId: null, version: { increment: 1 } },
       });
       if (count === 0) return; // đã được bán / gia hạn trong lúc dọn
+      if (reservedOrderId) await releaseStaleHoldInTx(tx, reservedOrderId, now);
       await tx.deviceEvent.create({
         data: { deviceId: id, fromStatus: "RESERVED", toStatus: "LISTED", reason: "Hết hạn giữ máy" },
       });

@@ -24,6 +24,24 @@ describe("createUploadUrl", () => {
     expect(url).toContain("X-Amz-Expires=300");
   });
 
+  it("signs content-length and content-type so the store enforces size and type", async () => {
+    const { url } = await createUploadUrl("device", "image/webp", 300_000);
+    expect(new URL(url).searchParams.get("X-Amz-SignedHeaders")).toBe("content-length;content-type;host");
+  });
+
+  it("rejects non-integer sizes", async () => {
+    await expect(createUploadUrl("device", "image/webp", 1.5)).rejects.toThrow(StorageError);
+  });
+
+  it("also signs the derived thumbnail key with its own size when asked (device photos only)", async () => {
+    const { key, thumbUrl } = await createUploadUrl("device", "image/webp", 300_000, new Date(), 40_000);
+    expect(thumbUrl).toContain(encodeURI(key.replace(/\.webp$/, "_480.webp")));
+    expect(new URL(thumbUrl!).searchParams.get("X-Amz-SignedHeaders")).toBe("content-length;content-type;host");
+    expect((await createUploadUrl("device", "image/webp", 300_000)).thumbUrl).toBeUndefined();
+    await expect(createUploadUrl("id-doc", "image/webp", 300_000, new Date(), 40_000)).rejects.toThrow(StorageError);
+    await expect(createUploadUrl("device", "image/webp", 300_000, new Date(), 0)).rejects.toThrow(StorageError);
+  });
+
   it("uses the private bucket for id documents", async () => {
     const { url } = await createUploadUrl("id-doc", "image/jpeg", 100_000);
     expect(url).toContain("/muaban-private/");

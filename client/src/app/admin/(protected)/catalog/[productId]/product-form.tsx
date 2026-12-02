@@ -25,7 +25,7 @@ export function ProductForm({
         <p className="rounded-md bg-muted px-3 py-2 text-sm">Model đang ẩn — không hiện khi nhập máy và trên website.</p>
       )}
       <form action={formAction} className="flex flex-col gap-3">
-        <ProductFields defaults={product} />
+        <ProductFields defaults={product} values={state.values} />
         <FormError error={state.error} />
         {state.ok && <p className="text-sm text-emerald-700">Đã lưu</p>}
         <Button type="submit" disabled={pending} className="h-11">

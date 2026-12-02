@@ -148,3 +148,45 @@ test("tìm máy trong kho bằng 4 số cuối IMEI", async ({ page }) => {
   await expect(page.getByRole("listitem").filter({ hasText: "…7518" })).toBeVisible();
   await expect(page.getByRole("listitem").filter({ hasText: "…7518" })).toContainText("9.000.000 ₫");
 });
+
+test("gửi thiếu đồng ý lưu thông tin: báo lỗi nhưng không xóa những gì đã nhập (C3)", async ({ page }) => {
+  await login(page, "0911111111");
+  await page.goto("/admin/nhap-may");
+  await fillSeller(page, { consent: false });
+  await page.getByLabel("Ghi chú (không bắt buộc)").fill("Khách quen, máy còn hộp");
+  const device = await fillDevice(page, 1, IMEI, "7tr");
+  await page.getByRole("button", { name: "Nhập kho" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Người bán phải đồng ý cho lưu thông tin" })).toBeVisible();
+
+  // Mọi thứ đã gõ vẫn còn: không phải nhập lại khi khách đang đứng chờ.
+  await expect(page.getByLabel("Họ tên người bán")).toHaveValue("Nguyễn Văn B");
+  await expect(page.getByLabel("Số điện thoại người bán")).toHaveValue("0912 345 678");
+  await expect(page.getByLabel("Người bán cam kết máy thuộc sở hữu hợp pháp")).toBeChecked();
+  await expect(page.getByLabel("Ghi chú (không bắt buộc)")).toHaveValue("Khách quen, máy còn hộp");
+  await expect(device.getByLabel("IMEI hoặc serial")).toHaveValue(IMEI);
+  await expect(device.getByLabel("Giá nhập")).toHaveValue("7tr");
+  await expect(page.getByText("Đã tải ảnh")).toBeVisible();
+
+  // Chỉ cần tick ô còn thiếu rồi gửi lại.
+  await page.getByLabel("Người bán đồng ý cho cửa hàng lưu thông tin").check();
+  await page.getByRole("button", { name: "Nhập kho" }).click();
+  await expect(page.getByText("Đã nhập 1 máy vào kho")).toBeVisible();
+});
+
+test("đổi nguồn hàng khi ảnh giấy tờ đang tải: nút Nhập kho không bị khóa vĩnh viễn", async ({ page }) => {
+  await login(page, "0911111111");
+  await page.goto("/admin/nhap-may");
+  // Giữ treo request PUT ảnh lên kho S3 để ảnh ở trạng thái "đang tải".
+  await page.route((url) => url.port === "8333", () => {});
+  // Đợi trang hydrate (đổi nguồn phải đổi được form) trước khi chọn ảnh, nếu không onChange chưa gắn.
+  await page.getByLabel("Nhập buôn").check();
+  await expect(page.getByLabel("Tên nguồn hàng")).toBeVisible();
+  await page.getByLabel("Thu từ khách").check();
+  await page.getByLabel("Ảnh CCCD/giấy tờ").setInputFiles({ name: "cccd.png", mimeType: "image/png", buffer: PNG });
+  const submit = page.locator("form button[type=submit]").last();
+  await expect(submit).toHaveText("Đang tải ảnh…");
+  await expect(submit).toBeDisabled();
+  // Chuyển sang nhập buôn → khung ảnh giấy tờ bị gỡ giữa chừng.
+  await page.getByLabel("Nhập buôn").check();
+  await expect(submit).toHaveText("Nhập kho");
+});

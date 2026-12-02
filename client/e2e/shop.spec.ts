@@ -136,3 +136,41 @@ test("chủ đổi thông tin cửa hàng → website cập nhật ngay", async 
   await expect(page.getByRole("banner").getByRole("link", { name: "Táo Xanh Store" })).toBeVisible();
   await expect(page.getByRole("contentinfo")).toContainText("0912345678");
 });
+
+test("chia sẻ: og:image là thẻ ảnh ghép; nút Chia sẻ dùng Web Share, máy tính thì có Facebook + chép link", async ({ page, context }) => {
+  const path = `/may/iphone-13-128gb-${iphoneId}`;
+  // Điện thoại có Web Share API: gọi navigator.share với tên máy, tóm tắt và link.
+  await page.addInitScript(() => {
+    (window as unknown as { __shared: unknown[] }).__shared = [];
+    Object.defineProperty(navigator, "share", {
+      configurable: true,
+      value: async (data: unknown) => void (window as unknown as { __shared: unknown[] }).__shared.push(data),
+    });
+  });
+  await page.goto(path);
+  const og = await page.locator('meta[property="og:image"]').first().getAttribute("content");
+  expect(og).toContain(`${path}/opengraph-image`);
+  const img = await page.request.get(new URL(og!).pathname + new URL(og!).search);
+  expect(img.status()).toBe(200);
+  expect(img.headers()["content-type"]).toBe("image/png");
+  expect((await img.body()).length).toBeGreaterThan(5_000);
+
+  await page.getByRole("button", { name: "Chia sẻ máy này" }).click();
+  const shared = await page.evaluate(() => (window as unknown as { __shared: { title: string; text: string; url: string }[] }).__shared);
+  expect(shared).toHaveLength(1);
+  expect(shared[0].title).toBe("iPhone 13 128GB");
+  expect(shared[0].text).toContain("Hạng B · Pin 87% · 9.000.000 ₫");
+  expect(shared[0].url).toMatch(new RegExp(`${path}$`));
+
+  // Trình duyệt không có Web Share (máy tính): hiện Facebook + chép link.
+  const desktop = await context.newPage();
+  await desktop.addInitScript(() => Object.defineProperty(navigator, "share", { configurable: true, value: undefined }));
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await desktop.goto(path);
+  await desktop.getByRole("button", { name: "Chia sẻ máy này" }).click();
+  const fb = desktop.getByRole("link", { name: "Facebook" });
+  await expect(fb).toHaveAttribute("href", /facebook\.com\/sharer\/sharer\.php\?u=http/);
+  await desktop.getByRole("button", { name: /Chép link/ }).click();
+  await expect(desktop.getByRole("button", { name: "Đã chép link" })).toBeVisible();
+  expect(await desktop.evaluate(() => navigator.clipboard.readText())).toMatch(new RegExp(`${path}$`));
+});

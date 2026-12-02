@@ -71,7 +71,11 @@ export function ImeiScanner({ onDetected }: { onDetected: (imei: string) => void
       {open && (
         <video ref={videoRef} className="aspect-video w-full rounded-md bg-black object-cover" muted playsInline />
       )}
-      {error && <p className="text-xs text-destructive">{error}</p>}
+      {error && (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

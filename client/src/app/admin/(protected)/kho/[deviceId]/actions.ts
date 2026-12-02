@@ -4,10 +4,11 @@ import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import type { Grade } from "@/generated/prisma/enums";
 import { requirePermission, requireUser } from "@/lib/auth/dal";
+import { formValues, type FormValues } from "@/lib/form-values";
 import { parseVndInput } from "@/lib/money";
 import { prisma } from "@/server/db";
 import { ForbiddenError } from "@/server/auth/permissions";
-import { DeviceConflictError } from "@/server/devices/errors";
+import { DeviceConflictError, InspectionGateError, InvalidTransitionError } from "@/server/devices/errors";
 import { InspectionRuleError } from "@/server/inspection/errors";
 import {
   finishRefurbish,
@@ -18,7 +19,9 @@ import {
 } from "@/server/inspection/service";
 import { checklistFor, type ChecklistResultValue } from "@/server/inspection/templates";
 
-export type FormState = { error?: string; ok?: boolean };
+export type FormState = { error?: string; ok?: boolean; values?: FormValues };
+
+const GRADES: readonly Grade[] = ["A", "B", "C"];
 
 const text = (fd: FormData, key: string) => String(fd.get(key) ?? "").trim();
 
@@ -58,12 +61,25 @@ async function run(deviceId: string, fn: () => Promise<void>): Promise<FormState
   try {
     await fn();
   } catch (e) {
-    if (e instanceof InspectionRuleError || e instanceof ForbiddenError) return { error: e.message };
+    if (
+      e instanceof InspectionRuleError ||
+      e instanceof ForbiddenError ||
+      e instanceof InspectionGateError ||
+      e instanceof InvalidTransitionError
+    ) {
+      return { error: e.message };
+    }
     if (e instanceof DeviceConflictError) return { error: "Máy vừa được người khác cập nhật, vui lòng tải lại trang" };
     throw e;
   }
   refresh(deviceId);
   return { ok: true };
+}
+
+/** Lỗi → trả lại giá trị đã gửi để form không xóa trắng. */
+async function withValues(fd: FormData, result: Promise<FormState>): Promise<FormState> {
+  const state = await result;
+  return state.error ? { ...state, values: formValues(fd) } : state;
 }
 
 export async function startInspectionAction(deviceId: string): Promise<FormState> {
@@ -89,6 +105,7 @@ export async function submitInspectionAction(
       return { key: item.key, label: item.label, result, note: text(fd, `note-${item.key}`) || undefined };
     });
     const grade = text(fd, "grade");
+    if (grade && !GRADES.includes(grade as Grade)) throw new InspectionRuleError("Hạng máy không hợp lệ");
     await submitInspection(prisma, user, deviceId, {
       checklist,
       batteryPct: optionalInt(fd, "batteryPct"),
@@ -104,25 +121,25 @@ export async function submitInspectionAction(
       listPrice: decision === "LIST" ? price(fd, "listPrice", true) : null,
     });
   });
-  if (state.error) return state;
+  if (state.error) return { ...state, values: formValues(fd) };
   redirect(`/admin/kho/${deviceId}`);
 }
 
 export async function finishRefurbishAction(deviceId: string, _prev: FormState, fd: FormData): Promise<FormState> {
   const user = await requirePermission("device.inspect");
-  return run(deviceId, async () => {
+  return withValues(fd, run(deviceId, async () => {
     await finishRefurbish(prisma, user, deviceId, {
       cost: price(fd, "cost", false) ?? 0n,
       note: text(fd, "note") || null,
       listPrice: price(fd, "listPrice", true)!,
       batteryPct: optionalInt(fd, "batteryPct"),
     });
-  });
+  }));
 }
 
 export async function updatePriceAction(deviceId: string, _prev: FormState, fd: FormData): Promise<FormState> {
   const user = await requireUser();
-  return run(deviceId, async () => {
+  return withValues(fd, run(deviceId, async () => {
     await updateListPrice(prisma, user, deviceId, price(fd, "price", true)!);
-  });
+  }));
 }

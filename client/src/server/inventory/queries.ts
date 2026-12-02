@@ -2,7 +2,7 @@
 // không có quyền thì không select, DTO không có khóa đó → không thể lọt xuống trình duyệt.
 import type { AcquisitionType, Condition, DeviceStatus, Grade } from "@/generated/prisma/enums";
 import type { Prisma } from "@/generated/prisma/client";
-import { slugify } from "@/lib/slug";
+import { matchingVariantIds } from "../search";
 import type { Db } from "../db";
 import { assertCan, can } from "../auth/permissions";
 import type { SessionUser } from "../auth/session";
@@ -46,9 +46,24 @@ export type AcquisitionInfo = {
   sourceName: string | null;
   hasIdDoc: boolean;
   totalPrice: bigint;
+  /** Đã xóa tên/SĐT/ảnh giấy tờ người bán vì hết thời hạn lưu (Cài đặt) */
+  sellerDataPurgedAt: Date | null;
+};
+
+/** Một lần nhập của máy (chỉ Chủ xem): nguồn, giá vốn và chi phí riêng của vòng đó. */
+export type DeviceCycleInfo = {
+  seq: number;
+  startedAt: Date;
+  endedAt: Date | null;
+  costPrice: bigint;
+  extraCosts: bigint;
+  acquisitionType: AcquisitionType | null;
+  sellerName: string | null;
+  sourceName: string | null;
 };
 
 export type DeviceDetail = DeviceListItem & {
+  cycles?: DeviceCycleInfo[];
   regionCode: string | null;
   batteryPct: number | null;
   isRefurbished: boolean;
@@ -71,20 +86,12 @@ export function tabWhere(tab: InventoryTab, now: Date): Prisma.DeviceWhereInput 
   }
 }
 
-const searchKey = (s: string) => slugify(s).replace(/-/g, "");
-
 async function searchWhere(db: Db, q: string | undefined): Promise<Prisma.DeviceWhereInput> {
   const query = q?.trim();
   if (!query) return {};
 
-  // Tên model: so khớp không dấu trên danh sách biến thể (vài trăm dòng).
-  const key = searchKey(query);
-  const variants = await db.productVariant.findMany({
-    select: { id: true, storage: true, ram: true, color: true, product: { select: { name: true, brand: true } } },
-  });
-  const ids = variants
-    .filter((v) => searchKey(`${v.product.brand} ${v.product.name} ${variantLabel(v)}`).includes(key))
-    .map((v) => v.id);
+  // Tên model: so khớp không dấu trong DB.
+  const ids = await matchingVariantIds(db, query);
   const or: Prisma.DeviceWhereInput[] = [{ variantId: { in: ids } }];
 
   // Đuôi IMEI / một phần serial (≥ 4 ký tự, có chữ số).
@@ -141,7 +148,7 @@ export async function listDevices(
     db.device.findMany({
       where,
       select: { ...baseSelect, ...(showCost && { costPrice: true }) },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "asc" }], // id: máy cùng phiếu nhập có thể trùng createdAt
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
     }),
@@ -176,6 +183,20 @@ export async function getDeviceDetail(
         orderBy: { createdAt: "asc" },
         select: { fromStatus: true, toStatus: true, reason: true, createdAt: true, actor: { select: { name: true } } },
       },
+      ...(showCost &&
+        showSeller && {
+          cycles: {
+            orderBy: { seq: "desc" },
+            select: {
+              seq: true,
+              startedAt: true,
+              endedAt: true,
+              costPrice: true,
+              costs: { select: { amount: true } },
+              acquisition: { select: { type: true, sellerName: true, sourceName: true } },
+            },
+          },
+        }),
       ...(showSeller && {
         acquisition: {
           select: {
@@ -186,6 +207,7 @@ export async function getDeviceDetail(
             sourceName: true,
             sellerIdDocKey: true,
             totalPrice: true,
+            sellerDataPurgedAt: true,
           },
         },
       }),
@@ -207,6 +229,20 @@ export async function getDeviceDetail(
     })),
   };
 
+  const cycles = (row as unknown as { cycles?: CycleRow[] }).cycles;
+  if (cycles) {
+    detail.cycles = cycles.map((c) => ({
+      seq: c.seq,
+      startedAt: c.startedAt,
+      endedAt: c.endedAt,
+      costPrice: c.costPrice,
+      extraCosts: c.costs.reduce((sum, x) => sum + x.amount, 0n),
+      acquisitionType: c.acquisition?.type ?? null,
+      sellerName: c.acquisition?.sellerName ?? null,
+      sourceName: c.acquisition?.sourceName ?? null,
+    }));
+  }
+
   const acq = (row as { acquisition?: { sellerIdDocKey: string | null } & Omit<AcquisitionInfo, "hasIdDoc"> | null })
     .acquisition;
   if (showSeller && acq) {
@@ -218,10 +254,20 @@ export async function getDeviceDetail(
       sourceName: acq.sourceName,
       hasIdDoc: !!acq.sellerIdDocKey,
       totalPrice: acq.totalPrice,
+      sellerDataPurgedAt: acq.sellerDataPurgedAt,
     };
   }
   return detail;
 }
+
+type CycleRow = {
+  seq: number;
+  startedAt: Date;
+  endedAt: Date | null;
+  costPrice: bigint;
+  costs: { amount: bigint }[];
+  acquisition: { type: AcquisitionType; sellerName: string | null; sourceName: string | null } | null;
+};
 
 export async function getIdDocViewUrl(db: Db, viewer: SessionUser, deviceId: string): Promise<string | null> {
   assertCan(viewer.role, "acquisition.viewSeller");

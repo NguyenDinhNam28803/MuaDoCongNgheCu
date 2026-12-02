@@ -4,6 +4,7 @@
 import "dotenv/config";
 import { createPrismaClient } from "../src/server/db";
 import { hashPassword } from "../src/server/auth/password";
+import { normalizePhone } from "../src/server/auth/phone";
 import type { ProductCategory } from "../src/generated/prisma/enums";
 
 const db = createPrismaClient();
@@ -104,8 +105,17 @@ const PRODUCTS: SeedProduct[] = [
 ];
 
 async function main() {
-  const ownerPhone = process.env.SEED_OWNER_PHONE ?? "0900000000";
-  const ownerPassword = process.env.SEED_OWNER_PASSWORD ?? "doimatkhau";
+  // Production: bắt buộc tự đặt SĐT + mật khẩu chủ shop. Mặc định dev (0900000000 / doimatkhau) nằm công khai
+  // trong repo và trùng SĐT mặc định hiển thị trên website → không bao giờ được dùng khi chạy thật.
+  const isProd = process.env.NODE_ENV === "production";
+  const rawPhone = process.env.SEED_OWNER_PHONE ?? (isProd ? undefined : "0900000000");
+  const ownerPassword = process.env.SEED_OWNER_PASSWORD ?? (isProd ? undefined : "doimatkhau");
+  if (!rawPhone || !ownerPassword) {
+    throw new Error("Production: đặt SEED_OWNER_PHONE và SEED_OWNER_PASSWORD trước khi chạy seed");
+  }
+  const ownerPhone = normalizePhone(rawPhone);
+  if (!ownerPhone) throw new Error(`SEED_OWNER_PHONE không hợp lệ: ${rawPhone}`);
+  if (isProd && ownerPassword.length < 10) throw new Error("Production: mật khẩu chủ shop cần ít nhất 10 ký tự");
 
   await db.user.upsert({
     where: { phone: ownerPhone },
@@ -116,7 +126,7 @@ async function main() {
   for (const p of PRODUCTS) {
     const product = await db.product.upsert({
       where: { slug: p.slug },
-      update: { name: p.name, brand: p.brand, category: p.category },
+      update: {}, // chạy lại seed không ghi đè chỉnh sửa của chủ shop
       create: { slug: p.slug, name: p.name, brand: p.brand, category: p.category },
     });
     for (const v of p.variants) {
@@ -130,7 +140,7 @@ async function main() {
       };
       await db.productVariant.upsert({
         where: { sku: v.sku },
-        update: data,
+        update: {},
         create: { ...data, sku: v.sku, productId: product.id },
       });
     }

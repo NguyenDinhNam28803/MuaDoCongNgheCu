@@ -8,6 +8,7 @@ import { PhotoCapture } from "@/components/photo-capture";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { checkedOf, valueOf } from "@/lib/form-values";
 import { intakeAction, type IntakeState } from "./actions";
 import { DeviceRow } from "./device-row";
 
@@ -19,12 +20,32 @@ const SOURCES: { value: Source; label: string }[] = [
   { value: "NEW_STOCK", label: "Nhập máy mới (NPP)" },
 ];
 
-function Field({ label, name, type = "text", inputMode }: { label: string; name: string; type?: string; inputMode?: "tel" | "text" }) {
+function Field({
+  label,
+  name,
+  type = "text",
+  inputMode,
+  defaultValue,
+}: {
+  label: string;
+  name: string;
+  type?: string;
+  inputMode?: "tel" | "text";
+  defaultValue?: string;
+}) {
   const id = useId();
   return (
     <div className="flex flex-col gap-1.5">
       <Label htmlFor={id}>{label}</Label>
-      <Input id={id} name={name} type={type} inputMode={inputMode} autoComplete="off" className="h-11 text-base" />
+      <Input
+        id={id}
+        name={name}
+        type={type}
+        inputMode={inputMode}
+        autoComplete="off"
+        defaultValue={defaultValue}
+        className="h-11 text-base"
+      />
     </div>
   );
 }
@@ -36,6 +57,7 @@ function IntakeFormInner({ onReset }: { onReset: () => void }) {
   const [rows, setRows] = useState<string[]>(["r0"]);
   const nextRow = useRef(1);
   const [blocking, setBlocking] = useState<Record<string, boolean>>({});
+  const [photoUploading, setPhotoUploading] = useState(false);
 
   const onBlockingChange = useCallback((row: string, value: boolean) => {
     setBlocking((b) => (b[row] === value ? b : { ...b, [row]: value }));
@@ -93,23 +115,45 @@ function IntakeFormInner({ onReset }: { onReset: () => void }) {
       {source === "TRADE_IN" ? (
         <section className="flex flex-col gap-3 rounded-2xl border bg-card p-4">
           <StepTitle n={2}>Người bán</StepTitle>
-          <Field label="Họ tên người bán" name="sellerName" />
-          <Field label="Số điện thoại người bán" name="sellerPhone" type="tel" inputMode="tel" />
-          <PhotoCapture kind="id-doc" name="idDocKey" label="Ảnh CCCD/giấy tờ" required />
+          <Field label="Họ tên người bán" name="sellerName" defaultValue={valueOf(state.values, "sellerName")} />
+          <Field
+            label="Số điện thoại người bán"
+            name="sellerPhone"
+            type="tel"
+            inputMode="tel"
+            defaultValue={valueOf(state.values, "sellerPhone")}
+          />
+          <PhotoCapture
+            kind="id-doc"
+            name="idDocKey"
+            label="Ảnh CCCD/giấy tờ"
+            required
+            onUploadingChange={setPhotoUploading}
+          />
           <p className="-mt-1 text-xs text-muted-foreground">Lưu riêng, chỉ chủ cửa hàng xem được.</p>
           <label className="flex items-start gap-2.5 text-sm leading-snug">
-            <input type="checkbox" name="originPledged" className="mt-0.5 size-5 shrink-0 accent-brand" />
+            <input
+              type="checkbox"
+              name="originPledged"
+              defaultChecked={checkedOf(state.values, "originPledged")}
+              className="mt-0.5 size-5 shrink-0 accent-brand"
+            />
             Người bán cam kết máy thuộc sở hữu hợp pháp, không phải tài sản trộm cắp hay tranh chấp
           </label>
           <label className="flex items-start gap-2.5 text-sm leading-snug">
-            <input type="checkbox" name="consent" className="mt-0.5 size-5 shrink-0 accent-brand" />
+            <input
+              type="checkbox"
+              name="consent"
+              defaultChecked={checkedOf(state.values, "consent")}
+              className="mt-0.5 size-5 shrink-0 accent-brand"
+            />
             Người bán đồng ý cho cửa hàng lưu thông tin để đối chiếu nguồn gốc
           </label>
         </section>
       ) : (
         <section className="flex flex-col gap-3 rounded-2xl border bg-card p-4">
           <StepTitle n={2}>Nguồn hàng</StepTitle>
-          <Field label="Tên nguồn hàng" name="sourceName" />
+          <Field label="Tên nguồn hàng" name="sourceName" defaultValue={valueOf(state.values, "sourceName")} />
         </section>
       )}
 
@@ -140,7 +184,7 @@ function IntakeFormInner({ onReset }: { onReset: () => void }) {
       </section>
 
       <section className="rounded-2xl border bg-card p-4">
-        <Field label="Ghi chú (không bắt buộc)" name="note" />
+        <Field label="Ghi chú (không bắt buộc)" name="note" defaultValue={valueOf(state.values, "note")} />
       </section>
 
       {state.error && (
@@ -155,8 +199,8 @@ function IntakeFormInner({ onReset }: { onReset: () => void }) {
           </span>
           {hasBlocking && <span className="font-semibold text-warn">Có máy không nhận được</span>}
         </p>
-        <Button type="submit" disabled={pending || hasBlocking} className="h-13 rounded-xl text-base">
-          {pending ? "Đang nhập…" : "Nhập kho"}
+        <Button type="submit" disabled={pending || hasBlocking || photoUploading} className="h-13 rounded-xl text-base">
+          {pending ? "Đang nhập…" : photoUploading ? "Đang tải ảnh…" : "Nhập kho"}
         </Button>
       </div>
     </form>

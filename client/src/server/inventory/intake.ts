@@ -6,6 +6,9 @@ import { normalizeImei, normalizeSerial } from "@/lib/device-id";
 import type { Db } from "../db";
 import { normalizePhone } from "../auth/phone";
 import type { SessionUser } from "../auth/session";
+import { isDbRule, isUniqueViolation } from "../db-errors";
+import { DeviceConflictError } from "../devices/errors";
+import { startNewCycle } from "../devices/cycles";
 import { transitionInTx } from "../devices/service";
 import { isKeyOfKind, type PhotoKind } from "../storage/keys";
 import { objectExists as s3ObjectExists } from "../storage/s3";
@@ -13,6 +16,10 @@ import { IntakeRuleError } from "./errors";
 
 export const IMEI_RECENT_WINDOW_DAYS = 90;
 export const IMEI_RECENT_WARN_COUNT = 2;
+/** Giới hạn mỗi phiếu: mỗi máy tốn 1–2 truy vấn kiểm tra IMEI. */
+export const MAX_DEVICES_PER_INTAKE = 50;
+const MAX_TEXT = 100;
+const MAX_NOTE = 1000;
 
 export type IdentifierCheck =
   | { status: "new" }
@@ -66,12 +73,18 @@ type CheckedDevice = Omit<IntakeDeviceInput, "imei" | "serial"> & { imei: string
 
 function validate(input: IntakeInput) {
   if (input.devices.length === 0) throw new IntakeRuleError("Phiếu nhập chưa có máy nào");
+  if (input.devices.length > MAX_DEVICES_PER_INTAKE) {
+    throw new IntakeRuleError(`Mỗi phiếu tối đa ${MAX_DEVICES_PER_INTAKE} máy`);
+  }
+  if ((input.note?.length ?? 0) > MAX_NOTE) throw new IntakeRuleError(`Ghi chú tối đa ${MAX_NOTE} ký tự`);
+  if ((input.sourceName?.length ?? 0) > MAX_TEXT) throw new IntakeRuleError(`Tên nguồn hàng tối đa ${MAX_TEXT} ký tự`);
 
   let seller: (NonNullable<IntakeInput["seller"]> & { phone: string }) | null = null;
   if (input.type === "TRADE_IN") {
     const s = input.seller;
     if (!s) throw new IntakeRuleError("Thu từ khách lẻ cần thông tin người bán");
     if (!s.name.trim()) throw new IntakeRuleError("Vui lòng nhập tên người bán");
+    if (s.name.trim().length > MAX_TEXT) throw new IntakeRuleError(`Tên người bán tối đa ${MAX_TEXT} ký tự`);
     const phone = normalizePhone(s.phone);
     if (!phone) throw new IntakeRuleError("Số điện thoại người bán không hợp lệ");
     if (!s.idDocKey) throw new IntakeRuleError("Vui lòng chụp ảnh giấy tờ người bán");
@@ -149,6 +162,30 @@ export async function intakeDevices(
 
   const totalPrice = devices.reduce((sum, d) => sum + d.costPrice, 0n);
 
+  try {
+    const written = await writeIntake(db, actor, input, seller, plans, totalPrice, now);
+    return { ...written, warnings };
+  } catch (e) {
+    // Các kiểm tra ở trên chạy ngoài giao dịch; một request khác có thể nhập/mua lại cùng máy ngay sau đó.
+    // Ràng buộc unique (IMEI/serial) và compare-and-set trạng thái là chốt cuối → báo lỗi nghiệp vụ.
+    if (isUniqueViolation(e)) throw new IntakeRuleError("Có máy vừa được nhập bởi người khác, vui lòng kiểm tra lại kho");
+    if (isDbRule(e, "VARIANT_NOT_SERIALIZED")) throw new IntakeRuleError("Model vừa được đổi sang phụ kiện, vui lòng chọn lại");
+    if (e instanceof DeviceConflictError) {
+      throw new IntakeRuleError("Có máy vừa được người khác cập nhật, vui lòng kiểm tra lại kho");
+    }
+    throw e;
+  }
+}
+
+async function writeIntake(
+  db: Db,
+  actor: SessionUser,
+  input: IntakeInput,
+  seller: ReturnType<typeof validate>["seller"],
+  plans: Array<{ device: CheckedDevice; check: IdentifierCheck }>,
+  totalPrice: bigint,
+  now: Date,
+): Promise<{ acquisitionId: string; deviceIds: string[] }> {
   return db.$transaction(async (tx) => {
     const acquisition = await tx.acquisition.create({
       data: {
@@ -183,6 +220,10 @@ export async function intakeDevices(
           reason: "Mua lại máy đã bán",
           data: { ...fields, grade: null, batteryPct: null, listPrice: null, isRefurbished: false, listedAt: null, soldAt: null },
         });
+        // Vòng cũ (phiếu nhập, giá vốn, chi phí của lần trước) được giữ nguyên; Device chỉ mang bản sao vòng mới.
+        await startNewCycle(tx, { deviceId: check.deviceId, acquisitionId: acquisition.id, costPrice: device.costPrice, now });
+        // Dòng đơn của lần bán trước nhả máy ra (vẫn là doanh thu thật), để máy bán được lần nữa.
+        await tx.orderItem.updateMany({ where: { deviceId: check.deviceId, releasedAt: null }, data: { releasedAt: now } });
         deviceIds.push(check.deviceId);
       } else {
         const created = await tx.device.create({
@@ -199,6 +240,6 @@ export async function intakeDevices(
         deviceIds.push(created.id);
       }
     }
-    return { acquisitionId: acquisition.id, deviceIds, warnings };
+    return { acquisitionId: acquisition.id, deviceIds };
   });
 }

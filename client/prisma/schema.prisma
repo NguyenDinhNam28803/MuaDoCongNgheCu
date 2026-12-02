@@ -5,6 +5,11 @@
 //  - Giá luôn là số nguyên VND (BigInt), không dùng số thực.
 //  - Đổi Device.status CHỈ qua src/server/devices (hàm transition), không ghi thẳng.
 //  - InspectionReport và DeviceEvent chỉ ghi thêm, không sửa.
+//  - Mỗi lần máy vào kho là một DeviceCycle (giá vốn, phiếu nhập, chi phí riêng). Ràng buộc nằm trong SQL
+//    migration (Prisma không biểu diễn được): trigger tạo vòng 1 khi thêm Device; mỗi máy đúng một vòng
+//    đang mở (partial unique "DeviceCycle_one_open_per_device").
+//  - Migration db_invariants (SQL tay): CHECK cho tiền/pin/tồn kho/IMEI-serial/OrderItem, và trigger chặn
+//    UPDATE/DELETE trên InspectionReport, DeviceEvent. Viết lại migration thì phải giữ các ràng buộc này.
 
 generator client {
   provider = "prisma-client"
@@ -80,6 +85,12 @@ enum OrderStatus {
   CANCELLED
 }
 
+enum PaymentStatus {
+  UNPAID
+  PAID
+  REFUNDED
+}
+
 enum PaymentMethod {
   CASH
   COD
@@ -103,6 +114,7 @@ model User {
   acquisitions Acquisition[]
   orders       Order[]
   sessions     Session[]
+  orderEvents  OrderEvent[]
 }
 
 /// Phiên đăng nhập. id = SHA-256 hex của token trong cookie (DB không lưu token gốc).
@@ -118,13 +130,26 @@ model Session {
 }
 
 /// Nhật ký đăng nhập để khóa tạm khi sai mật khẩu nhiều lần.
+/// Giới hạn tần suất dùng chung (đặt hàng online…): mỗi lần gọi ghi một dòng, đếm theo key trong cửa sổ thời gian.
+/// Cron dọn dòng cũ hơn 30 ngày.
+model RateLimitHit {
+  id        String   @id @default(cuid())
+  key       String
+  createdAt DateTime @default(now())
+
+  @@index([key, createdAt])
+}
+
 model LoginAttempt {
   id        String   @id @default(cuid())
   phone     String
+  /// IP người gửi (null nếu không xác định); khóa theo cặp (SĐT, IP) để người ngoài không khóa được chủ shop
+  ip        String?
   success   Boolean
   createdAt DateTime @default(now())
 
   @@index([phone, createdAt])
+  @@index([phone, ip, createdAt])
 }
 
 // ───────────── Catalog ─────────────
@@ -172,28 +197,30 @@ model ProductVariant {
 // ───────────── Thiết bị & kho ─────────────
 
 model Device {
-  id            String       @id @default(cuid())
-  imei          String?      @unique
-  serial        String?      @unique
-  variantId     String
-  acquisitionId String?
-  condition     Condition
-  grade         Grade?
+  id              String       @id @default(cuid())
+  imei            String?      @unique
+  serial          String?      @unique
+  variantId       String
+  acquisitionId   String?
+  condition       Condition
+  grade           Grade?
   /// Phân biệt "đã tân trang" và "nguyên trạng" (As Is)
-  isRefurbished Boolean      @default(false)
-  regionCode    String? // VN/A, J/A, LL/A…
-  status        DeviceStatus @default(INTAKE)
-  costPrice     BigInt // giá vốn (giá thu / giá nhập), chỉ OWNER xem
-  listPrice     BigInt?
-  batteryPct    Int?
+  isRefurbished   Boolean      @default(false)
+  regionCode      String? // VN/A, J/A, LL/A…
+  status          DeviceStatus @default(INTAKE)
+  costPrice       BigInt // giá vốn (giá thu / giá nhập), chỉ OWNER xem
+  listPrice       BigInt?
+  batteryPct      Int?
   /// Giữ máy: status = RESERVED và reservedUntil > now(). Hết hạn xử lý "lười".
-  reservedUntil DateTime?
+  reservedUntil   DateTime?
+  /// Đơn online đang giữ máy (null khi không giữ) — hủy đơn biết thả đúng máy
+  reservedOrderId String?
   /// Khóa lạc quan cho compare-and-set
-  version       Int          @default(0)
-  listedAt      DateTime?
-  soldAt        DateTime?
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
+  version         Int          @default(0)
+  listedAt        DateTime?
+  soldAt          DateTime?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
 
   variant     ProductVariant     @relation(fields: [variantId], references: [id])
   acquisition Acquisition?       @relation(fields: [acquisitionId], references: [id])
@@ -202,8 +229,39 @@ model Device {
   costs       DeviceCost[]
   orderItems  OrderItem[]
   warranties  Warranty[]
+  cycles      DeviceCycle[]
+  reservedBy  Order?             @relation("ReservedOrder", fields: [reservedOrderId], references: [id])
 
   @@index([status, variantId])
+  // Danh sách kho (lọc trạng thái, mới nhất trước) và website (đang bán, mới lên kệ trước)
+  @@index([status, createdAt])
+  @@index([status, listedAt])
+  // Đếm máy theo biến thể (catalog) và tra máy theo phiếu nhập
+  @@index([variantId])
+  @@index([acquisitionId])
+}
+
+/// Một vòng đời trong kho: từ lúc nhập (hoặc mua lại) đến lần nhập kế tiếp. Giữ nguồn gốc + giá vốn của từng
+/// lần nhập, để mua lại máy đã bán không xóa phiếu nhập cũ và chi phí lần trước không tính vào lãi lần sau.
+/// Device.costPrice / acquisitionId là bản sao của vòng đang mở (để truy vấn kho hiện có giữ nguyên).
+model DeviceCycle {
+  id            String    @id @default(cuid())
+  deviceId      String
+  /// 1, 2, 3… theo thứ tự nhập
+  seq           Int
+  acquisitionId String?
+  costPrice     BigInt
+  startedAt     DateTime  @default(now())
+  /// Đóng khi máy được nhập lại (vòng mới bắt đầu); vòng cuối luôn mở
+  endedAt       DateTime?
+
+  device      Device       @relation(fields: [deviceId], references: [id])
+  acquisition Acquisition? @relation(fields: [acquisitionId], references: [id])
+  costs       DeviceCost[]
+  orderItems  OrderItem[]
+
+  @@unique([deviceId, seq])
+  @@index([acquisitionId])
 }
 
 /// Bất biến: kiểm lại thì tạo bản mới.
@@ -219,6 +277,8 @@ model InspectionReport {
   replacedParts   String[]
   /// Key ảnh trên object storage (R2/S3), 4–6 ảnh
   photoKeys       String[]
+  /// Mọi ảnh đều có bản thu nhỏ (thumbKeyOf) — báo cáo trước khi có tính năng này là false
+  hasThumbs       Boolean  @default(false)
   /// Bắt buộc false để được lên kệ (iCloud/Google/MDM)
   accountLocked   Boolean
   /// Bắt buộc true để được lên kệ
@@ -232,6 +292,8 @@ model InspectionReport {
   orderItems OrderItem[]
 
   @@index([deviceId, createdAt])
+  // Chống mượn ảnh máy khác: photoKeys && ARRAY[...]
+  @@index([photoKeys], type: Gin)
 }
 
 /// Nhật ký chuyển trạng thái, chỉ ghi thêm. Cũng là lịch sử giữ máy.
@@ -254,37 +316,44 @@ model DeviceEvent {
 model DeviceCost {
   id        String         @id @default(cuid())
   deviceId  String
+  /// Vòng mà chi phí thuộc về (lãi tính theo vòng)
+  cycleId   String
   type      DeviceCostType
   amount    BigInt
   note      String?
   createdAt DateTime       @default(now())
 
-  device Device @relation(fields: [deviceId], references: [id])
+  device Device      @relation(fields: [deviceId], references: [id])
+  cycle  DeviceCycle @relation(fields: [cycleId], references: [id])
 
   @@index([deviceId])
+  @@index([cycleId])
 }
 
 /// Nguồn vào của máy. Thông tin người bán chỉ OWNER xem được.
 model Acquisition {
-  id             String          @id @default(cuid())
-  type           AcquisitionType
-  sellerName     String?
-  sellerPhone    String?
+  id                 String          @id @default(cuid())
+  type               AcquisitionType
+  sellerName         String?
+  sellerPhone        String?
   /// Key ảnh giấy tờ trên bucket riêng (mã hóa, chỉ xem qua URL ký tạm)
-  sellerIdDocKey String?
+  sellerIdDocKey     String?
   /// Người bán đã ký cam kết nguồn gốc
-  originPledged  Boolean         @default(false)
+  originPledged      Boolean         @default(false)
   /// Người bán đồng ý cho lưu thông tin cá nhân (Luật BVDLCN)
-  sellerConsent  Boolean         @default(false)
+  sellerConsent      Boolean         @default(false)
+  /// Đã xóa tên/SĐT/ảnh giấy tờ người bán khi hết thời hạn lưu (Cài đặt → sellerDataMonths)
+  sellerDataPurgedAt DateTime?
   /// Tên nguồn buôn / nhà phân phối (khi không phải thu từ khách lẻ)
-  sourceName     String?
-  totalPrice     BigInt
-  note           String?
-  createdById    String
-  createdAt      DateTime        @default(now())
+  sourceName         String?
+  totalPrice         BigInt
+  note               String?
+  createdById        String
+  createdAt          DateTime        @default(now())
 
-  createdBy User     @relation(fields: [createdById], references: [id])
+  createdBy User          @relation(fields: [createdById], references: [id])
   devices   Device[]
+  cycles    DeviceCycle[]
 }
 
 // ───────────── Đơn hàng & bảo hành ─────────────
@@ -302,28 +371,63 @@ model Order {
   totalAmount   BigInt
   note          String?
   createdById   String? // null với đơn online
+  /// Link xem đơn cho khách (/don/<token>); ngẫu nhiên, không đoán được như mã đơn
+  accessToken   String        @unique
+  paymentStatus PaymentStatus @default(UNPAID)
+  paidAt        DateTime?
+  /// Đơn online: giữ máy tới lúc này
+  holdUntil     DateTime?
+  cancelReason  String?
+  completedAt   DateTime?
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
-  createdBy  User?      @relation(fields: [createdById], references: [id])
-  items      OrderItem[]
-  warranties Warranty[]
+  createdBy       User?        @relation(fields: [createdById], references: [id])
+  items           OrderItem[]
+  warranties      Warranty[]
+  events          OrderEvent[]
+  reservedDevices Device[]     @relation("ReservedOrder")
 
   @@index([customerPhone])
+  @@index([status, createdAt])
+  @@index([completedAt])
+}
+
+/// Nhật ký đơn hàng, chỉ ghi thêm (trigger forbid_mutation).
+model OrderEvent {
+  id         String       @id @default(cuid())
+  orderId    String
+  fromStatus OrderStatus?
+  toStatus   OrderStatus
+  actorId    String?
+  reason     String?
+  createdAt  DateTime     @default(now())
+
+  order Order @relation(fields: [orderId], references: [id])
+  actor User? @relation(fields: [actorId], references: [id])
+
+  @@index([orderId, createdAt])
 }
 
 /// Máy có serial: deviceId; phụ kiện: variantId + quantity.
 /// Chụp lại giá và báo cáo kiểm định tại thời điểm mua.
 model OrderItem {
-  id                 String  @id @default(cuid())
+  id                 String    @id @default(cuid())
   orderId            String
   deviceId           String?
   variantId          String?
-  quantity           Int     @default(1)
+  quantity           Int       @default(1)
   unitPrice          BigInt
   inspectionReportId String?
+  /// Vòng đời trong kho mà máy được bán ra (giá vốn, chi phí của đúng lần đó)
+  cycleId            String?
+  /// Dòng đơn không còn giữ máy (hủy, trả, hoặc máy đã được shop mua lại) — một máy chỉ thuộc MỘT dòng chưa nhả
+  releasedAt         DateTime?
+  /// Khách trả máy: không tính vào doanh thu
+  returnedAt         DateTime?
 
   order            Order             @relation(fields: [orderId], references: [id])
+  cycle            DeviceCycle?      @relation(fields: [cycleId], references: [id])
   device           Device?           @relation(fields: [deviceId], references: [id])
   variant          ProductVariant?   @relation(fields: [variantId], references: [id])
   inspectionReport InspectionReport? @relation(fields: [inspectionReportId], references: [id])

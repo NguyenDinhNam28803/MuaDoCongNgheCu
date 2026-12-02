@@ -14,6 +14,9 @@ export async function resetDb(): Promise<void> {
   await testDb.$executeRawUnsafe(`TRUNCATE TABLE ${list} RESTART IDENTITY CASCADE`);
 }
 
+/** Actor OWNER cho service kiểm tra quyền trong test (assertCan chỉ xét vai trò, không cần bản ghi User). */
+export const TEST_OWNER = { id: "test-owner", name: "Chủ (test)", phone: "0900000000", role: "OWNER" } as const;
+
 let phoneSeq = 0;
 
 export async function createUser(

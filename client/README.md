@@ -1,5 +1,7 @@
 # Muabán đồ công nghệ — client
 
+> Người mới vào dự án (dev hoặc chủ shop): đọc [tài liệu onboard](../docs/ONBOARDING.md) trước.
+
 Web app Next.js full-stack cho cửa hàng 1–2 người bán đồ công nghệ mới + cũ.
 Thiết kế theo báo cáo phân tích ý tưởng (12/11/2026).
 
@@ -13,8 +15,8 @@ Thiết kế theo báo cáo phân tích ý tưởng (12/11/2026).
 ## Chạy lần đầu
 
 ```bash
+cp .env.example .env      # trước pnpm install: postinstall chạy prisma generate và cần DATABASE_URL
 pnpm install              # tự chạy prisma generate
-cp .env.example .env
 pnpm db:up                # Postgres localhost:5434 + kho ảnh SeaweedFS localhost:8333
 pnpm storage:init         # tạo 2 bucket ảnh + CORS (chạy một lần)
 pnpm db:migrate           # áp migration
@@ -40,15 +42,15 @@ pnpm dev
 | `pnpm test` | Test đơn vị (không cần DB) |
 | `pnpm test:db` | Test tích hợp trên DB `muaban_test` |
 | `pnpm test:e2e` | Test giao diện bằng Playwright (Chrome cài sẵn, DB `muaban_test`, cổng 3100) |
-| `pnpm db:up` / `db:down` | Bật / tắt Postgres |
+| `pnpm db:up` / `db:down` | Bật / tắt Postgres + kho ảnh SeaweedFS |
 | `pnpm db:migrate --name <tên>` | Tạo + áp migration khi đổi schema — **sau đó chạy `pnpm db:generate`** (Prisma 7 không tự sinh client) |
 | `pnpm db:seed` / `db:studio` | Seed / Prisma Studio |
-| `pnpm user:reset-password <sđt> <mật-khẩu>` | Đặt lại mật khẩu (khi chủ shop quên) |
+| `pnpm user:reset-password <sđt>` | Đặt lại mật khẩu (hỏi mật khẩu mới khi chạy) và gỡ khóa đăng nhập sai |
 
 ## Đăng nhập & phân quyền
 
 - Trang quản trị: `/admin` (đăng nhập ở `/admin/login` bằng SĐT + mật khẩu; tài khoản seed `0900000000` / `doimatkhau` — đổi ngay sau khi cài).
-- Phiên lưu trong bảng `Session` (cookie `session` HttpOnly, 30 ngày, tự gia hạn). Sai mật khẩu 5 lần trong 15 phút → khóa 15 phút.
+- Phiên lưu trong bảng `Session` (cookie `session` HttpOnly, 30 ngày, tự gia hạn). Sai mật khẩu 5 lần trong 15 phút từ cùng IP (hoặc 30 lần từ mọi IP) → khóa 15 phút.
 - Hai vai trò: **Chủ cửa hàng** (mọi quyền) và **Nhân viên** (nhập máy, kiểm định, bán; không thấy giá vốn, thông tin người bán, báo cáo, catalog, nhân viên). Bảng quyền: `src/server/auth/permissions.ts`.
 - Khóa nhân viên hoặc đổi mật khẩu → mọi phiên của người đó bị thu hồi ngay.
 

@@ -11,7 +11,7 @@ export function NewProductForm() {
 
   return (
     <form action={formAction} className="flex flex-col gap-4">
-      <ProductFields />
+      <ProductFields values={state.values} />
       <label className="flex items-center gap-2 text-sm">
         <input
           type="checkbox"
@@ -24,7 +24,7 @@ export function NewProductForm() {
       </label>
       <fieldset className="flex flex-col gap-3 rounded-lg border p-3">
         <legend className="px-1 text-sm font-medium">Biến thể đầu tiên</legend>
-        <VariantFields isSerialized={!accessory} />
+        <VariantFields isSerialized={!accessory} values={state.values} />
       </fieldset>
       <FormError error={state.error} />
       <Button type="submit" disabled={pending} className="h-11">

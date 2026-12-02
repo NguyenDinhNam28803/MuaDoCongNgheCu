@@ -85,8 +85,20 @@ export function DeviceRow({
   const searching = query.trim().length >= 2;
   useEffect(() => {
     if (!searching) return;
-    const t = setTimeout(async () => setResults(await searchVariantsAction(query)), 250);
-    return () => clearTimeout(t);
+    // Bỏ qua kết quả của lần gõ cũ trả về muộn (không ghi đè kết quả mới hơn) và lỗi mạng tạm thời.
+    let stale = false;
+    const t = setTimeout(async () => {
+      try {
+        const found = await searchVariantsAction(query);
+        if (!stale) setResults(found);
+      } catch {
+        if (!stale) setResults([]);
+      }
+    }, 250);
+    return () => {
+      stale = true;
+      clearTimeout(t);
+    };
   }, [query, searching]);
   const shownResults = searching ? results : [];
 

@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { createUser, resetDb, testDb as db } from "../../../test/db";
+import { createUser, resetDb, testDb as db, TEST_OWNER } from "../../../test/db";
 import type { SessionUser } from "../auth/session";
 import { ForbiddenError } from "../auth/permissions";
 import { createProduct, getProduct } from "../catalog/products";
@@ -29,7 +29,7 @@ const session = (u: { id: string; name: string; phone: string; role: "OWNER" | "
 beforeEach(async () => {
   staff = session(await createUser({ role: "STAFF", name: "NV kiểm định" }));
   owner = session(await createUser({ role: "OWNER", name: "Chủ" }));
-  const p = await createProduct(db, {
+  const p = await createProduct(db, TEST_OWNER, {
     name: "iPhone 13",
     brand: "Apple",
     category: "PHONE",
@@ -111,11 +111,44 @@ describe("submitInspection", () => {
     expect(await db.inspectionReport.count()).toBe(0);
   });
 
+  it("records whether every photo has a thumbnail; a missing thumbnail does not block the report", async () => {
+    const d = await device();
+    const onlyMain = { objectExists: async (_kind: string, key: string) => !key.endsWith("_480.webp") };
+    await submitInspection(db, staff, d.id, input(), onlyMain);
+    expect((await db.inspectionReport.findFirstOrThrow({ where: { deviceId: d.id } })).hasThumbs).toBe(false);
+
+    const d2 = await db.device.create({ data: { variantId, imei: "356938035643809", condition: "USED", costPrice: 1n, status: "INSPECTING" } });
+    await submitInspection(db, staff, d2.id, input({ photoKeys: [5, 6, 7, 8].map(photo) }), deps);
+    expect((await db.inspectionReport.findFirstOrThrow({ where: { deviceId: d2.id } })).hasThumbs).toBe(true);
+  });
+
   it("rejects photos that never finished uploading", async () => {
     const d = await device();
     await expect(submitInspection(db, staff, d.id, input(), { objectExists: async () => false })).rejects.toThrow(
       err("Có ảnh chưa tải lên xong, vui lòng chụp lại"),
     );
+  });
+
+  it("rejects photos already used in another device's report (borrowed passport photos)", async () => {
+    const a = await device();
+    await submitInspection(db, staff, a.id, input(), deps);
+    const b = await db.device.create({ data: { variantId, imei: "356938035643809", condition: "USED", costPrice: 1n, status: "INSPECTING" } });
+    await expect(submitInspection(db, staff, b.id, input({ photoKeys: [photo(9), photo(8), photo(7), PHOTOS[0]] }), deps)).rejects.toThrow(
+      err("Có ảnh thuộc báo cáo của máy khác, vui lòng chụp ảnh của máy này"),
+    );
+    // Ảnh mới của chính máy B thì được.
+    const r = await submitInspection(db, staff, b.id, input({ photoKeys: [5, 6, 7, 8].map(photo) }), deps);
+    expect(r.status).toBe("LISTED");
+  });
+
+  it("caps free-text lengths", async () => {
+    const d = await device();
+    await expect(submitInspection(db, staff, d.id, input({ notes: "x".repeat(1001) }), deps)).rejects.toThrow(
+      err("Ghi chú tối đa 1000 ký tự"),
+    );
+    await expect(
+      submitInspection(db, staff, d.id, input({ replacedParts: Array.from({ length: 21 }, (_, i) => `P${i}`) }), deps),
+    ).rejects.toThrow(err("Tối đa 20 linh kiện đã thay"));
   });
 
   it("new devices need 1–6 photos and no grade", async () => {
@@ -188,6 +221,9 @@ describe("finishRefurbish", () => {
     const after = await db.device.findUniqueOrThrow({ where: { id: d.id }, include: { costs: true } });
     expect(after).toMatchObject({ status: "LISTED", isRefurbished: true, listPrice: 9_500_000n, batteryPct: 100 });
     expect(after.costs).toEqual([expect.objectContaining({ type: "REFURBISH", amount: 800_000n, note: "Thay pin" })]);
+    // Báo cáo sau tân trang dùng lại ảnh cũ → giữ cờ bản thu nhỏ.
+    const reports = await db.inspectionReport.findMany({ where: { deviceId: d.id } });
+    expect(reports.map((r) => r.hasThumbs)).toEqual([true, true]);
   });
 
   it("needs a positive list price", async () => {
@@ -209,6 +245,27 @@ describe("updateListPrice", () => {
     const after = await db.device.findUniqueOrThrow({ where: { id: d.id }, include: { events: true } });
     expect(after.listPrice).toBe(8_500_000n);
     expect(after.events[0]).toMatchObject({ fromStatus: "LISTED", toStatus: "LISTED", reason: "Đổi giá: 9.000.000 ₫ → 8.500.000 ₫" });
+  });
+
+  it("concurrent price changes never log a wrong 'old price'", async () => {
+    const d = await device("LISTED");
+    await db.device.update({ where: { id: d.id }, data: { listPrice: 9_000_000n } });
+    const results = await Promise.allSettled(
+      [8_000_000n, 8_500_000n, 7_900_000n].map((p) => updateListPrice(db, owner, d.id, p)),
+    );
+    const ok = results.filter((r) => r.status === "fulfilled").length;
+    expect(ok).toBeGreaterThanOrEqual(1);
+    for (const r of results) if (r.status === "rejected") expect(r.reason).toEqual(err("Máy vừa thay đổi, vui lòng tải lại"));
+
+    // Nhật ký phải là một chuỗi liền: giá cũ của mỗi lần = giá mới của lần trước.
+    const events = await db.deviceEvent.findMany({ where: { deviceId: d.id }, orderBy: { createdAt: "asc" } });
+    expect(events).toHaveLength(ok);
+    let price = "9.000.000 ₫";
+    for (const e of events) {
+      const [from, to] = e.reason!.replace("Đổi giá: ", "").split(" → ");
+      expect(from).toBe(price);
+      price = to;
+    }
   });
 
   it("rejects invalid prices and devices not for sale", async () => {

@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { createUser, resetDb, testDb as db } from "../../../test/db";
+import { createUser, resetDb, testDb as db, TEST_OWNER } from "../../../test/db";
 import type { SessionUser } from "../auth/session";
 import { ForbiddenError } from "../auth/permissions";
 import { createProduct, getProduct } from "../catalog/products";
@@ -26,7 +26,7 @@ const asSession = (u: { id: string; name: string; phone: string; role: "OWNER" |
 beforeEach(async () => {
   owner = asSession(await createUser({ role: "OWNER", name: "Chủ" }));
   staff = asSession(await createUser({ role: "STAFF", name: "NV" }));
-  const p = await createProduct(db, {
+  const p = await createProduct(db, TEST_OWNER, {
     name: "iPhone 13",
     brand: "Apple",
     category: "PHONE",
@@ -117,6 +117,7 @@ describe("getDeviceDetail", () => {
     expect(detail).not.toBeNull();
     expect("acquisition" in detail!).toBe(false);
     expect("costPrice" in detail!).toBe(false);
+    expect("cycles" in detail!).toBe(false);
     expect(detail!.events).toEqual([
       expect.objectContaining({ fromStatus: null, toStatus: "INTAKE", actorName: "Chủ", reason: "Nhập máy" }),
     ]);
@@ -133,6 +134,20 @@ describe("getDeviceDetail", () => {
       totalPrice: 9_000_000n,
     });
     expect(detail?.costPrice).toBe(9_000_000n);
+  });
+
+  it("lists every intake cycle with its own source, cost and extra costs to OWNER", async () => {
+    const d = await device();
+    const c1 = await db.deviceCycle.findFirstOrThrow({ where: { deviceId: d.id } });
+    await db.deviceCost.create({ data: { deviceId: d.id, cycleId: c1.id, type: "REFURBISH", amount: 400_000n } });
+    await db.deviceCycle.update({ where: { id: c1.id }, data: { endedAt: NOW } });
+    await db.deviceCycle.create({ data: { deviceId: d.id, seq: 2, costPrice: 6_000_000n, startedAt: NOW } });
+
+    const detail = await getDeviceDetail(db, owner, d.id, NOW);
+    expect(detail?.cycles?.map((c) => [c.seq, c.costPrice, c.extraCosts, c.sellerName, c.endedAt === null])).toEqual([
+      [2, 6_000_000n, 0n, null, true],
+      [1, 9_000_000n, 400_000n, "Nguyễn Văn A", false],
+    ]);
   });
 
   it("returns null for an unknown id", async () => {

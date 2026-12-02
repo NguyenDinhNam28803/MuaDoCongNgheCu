@@ -7,10 +7,13 @@ import { parseVndInput } from "@/lib/money";
 import { deviceList, type DeviceListParams } from "@/lib/shop-data";
 import { CATEGORY_LABEL } from "@/server/catalog/schemas";
 import { SHOP_PAGE_SIZE } from "@/server/shop/queries";
+import { parsePageParam } from "@/lib/page-param";
 
 export const metadata: Metadata = {
   title: "Tất cả máy đang bán",
   description: "Điện thoại, laptop, máy tính bảng mới và đã qua sử dụng, có báo cáo kiểm định từng máy.",
+  // Mọi biến thể bộ lọc/trang (?q=, ?min=, ?page=) quy về một trang gốc cho công cụ tìm kiếm, tránh trùng lặp.
+  alternates: { canonical: "/may" },
 };
 
 const CATEGORIES = ["PHONE", "LAPTOP", "TABLET", "WATCH", "OTHER"] as const;
@@ -35,7 +38,7 @@ function parseFilters(sp: SP): DeviceListParams & { minRaw: string; maxRaw: stri
     minPrice: min !== null ? min.toString() : undefined,
     maxPrice: max !== null ? max.toString() : undefined,
     sort: pick(one(sp.sort), ["newest", "price-asc", "price-desc"] as const),
-    page: Math.max(1, Number(one(sp.page)) || 1),
+    page: parsePageParam(one(sp.page)),
     minRaw,
     maxRaw,
   };

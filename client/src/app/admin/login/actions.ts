@@ -7,6 +7,7 @@ import { prisma } from "@/server/db";
 import { authenticate } from "@/server/auth/login";
 import { createSession, revokeSession } from "@/server/auth/session";
 import { safeNextPath } from "@/lib/auth/safe-next";
+import { clientIp } from "@/lib/client-ip";
 import { clearSessionCookie, readSessionCookie, setSessionCookie } from "@/lib/auth/session-cookie";
 
 export type LoginState = { error?: string };
@@ -39,7 +40,7 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
   });
   if (!parsed.success) return { error: INVALID };
 
-  const result = await authenticate(prisma, parsed.data.phone, parsed.data.password);
+  const result = await authenticate(prisma, parsed.data.phone, parsed.data.password, new Date(), await clientIp());
   if (!result.ok) return { error: result.reason === "locked" ? LOCKED : INVALID };
 
   const { token, expiresAt } = await createSession(prisma, result.user.id);

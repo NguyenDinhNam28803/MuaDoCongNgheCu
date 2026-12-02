@@ -6,6 +6,8 @@ import {
   getPublicDevice,
   listPublicAccessories,
   listPublicDevices,
+  listSitemapDevices,
+  SHOP_PAGE_SIZE,
   parseDeviceParam,
 } from "./queries";
 
@@ -90,8 +92,30 @@ describe("listPublicDevices", () => {
       batteryPct: 90,
       listPrice: 9_000_000n,
       coverPhotoUrl: `http://localhost:8333/muaban-public/${photo(1)}`,
+      coverThumbUrl: null, // báo cáo không có bản thu nhỏ → website dùng ảnh gốc
     });
     expect(items[0].slug).toBe("iphone-13-128gb-xanh");
+  });
+
+  it("offers the 480px cover thumbnail when the latest report has thumbnails", async () => {
+    const d = await listed(iphone);
+    await db.inspectionReport.create({
+      data: {
+        deviceId: d.id,
+        inspectorId,
+        templateVersion: 1,
+        checklist: [],
+        photoKeys: [photo(3)],
+        hasThumbs: true,
+        accountLocked: false,
+        dataWiped: true,
+        passed: true,
+        createdAt: new Date(Date.now() + 60_000), // mới hơn báo cáo của listed() (tạo theo giờ thật)
+      },
+    });
+    const [item] = (await listPublicDevices(db, {}, NOW)).items;
+    expect(item.coverPhotoUrl).toBe(`http://localhost:8333/muaban-public/${photo(3)}`);
+    expect(item.coverThumbUrl).toBe(`http://localhost:8333/muaban-public/${photo(3).replace(".webp", "_480.webp")}`);
   });
 
   it("filters by category, condition, grade and price range", async () => {
@@ -122,6 +146,32 @@ describe("listPublicDevices", () => {
     expect(asc.items.map((i) => i.listPrice)).toEqual([5_000_000n, 9_000_000n, 15_000_000n]);
     const desc = await listPublicDevices(db, { sort: "price-desc" }, NOW);
     expect(desc.items[0].listPrice).toBe(15_000_000n);
+  });
+
+  it("pages through many same-price devices without repeats or gaps", async () => {
+    const ids = new Set<string>();
+    for (let i = 0; i < SHOP_PAGE_SIZE + 6; i++) ids.add((await listed(iphone, { listPrice: 9_000_000n }, [photo(i + 10)])).id);
+    const seen: string[] = [];
+    for (const page of [1, 2]) {
+      const r = await listPublicDevices(db, { sort: "price-asc", page }, NOW);
+      seen.push(...r.items.map((i) => i.id));
+    }
+    expect(seen).toHaveLength(ids.size);
+    expect(new Set(seen)).toEqual(ids);
+  });
+
+  it("hides devices whose model or variant was archived (H3)", async () => {
+    const d = await listed(iphone);
+    await listed(macbook);
+    await db.productVariant.update({ where: { id: iphone }, data: { archived: true } });
+    const r = await listPublicDevices(db, {}, NOW);
+    expect(r.items.map((i) => i.productName)).toEqual(["MacBook Air M2"]);
+    expect(await getPublicDevice(db, d.id, NOW)).toBeNull();
+    expect((await listSitemapDevices(db, NOW)).map((x) => x.id)).not.toContain(d.id);
+
+    const mac = await db.productVariant.findUniqueOrThrow({ where: { id: macbook } });
+    await db.product.update({ where: { id: mac.productId }, data: { archived: true } });
+    expect((await listPublicDevices(db, {}, NOW)).total).toBe(0);
   });
 });
 
