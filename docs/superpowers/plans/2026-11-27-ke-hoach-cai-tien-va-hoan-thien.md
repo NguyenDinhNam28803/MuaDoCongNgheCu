@@ -1,10 +1,11 @@
 # Kế hoạch cải tiến & hoàn thiện MuaDoCongNgheCu
 
-> **Tiến độ đến 02/12/2026 — 92,5% MVP (41,2/44,5 ngày-công).**
-> Xong: GĐ1, GĐ2, lõi đơn hàng, P7 (bán tại quầy + phiếu bảo hành + trả máy), P6 (đặt giữ máy online + VietQR +
-> chống spam + cron), P8 (báo cáo lãi, tồn kho, sổ doanh thu CSV). GĐ3 còn ảnh `srcset`; GĐ4 xong phần code (env,
-> log, `/api/health`, CI, `vercel.json`, `docs/DEPLOY.md`) — còn deploy thật bằng tài khoản của chủ dự án.
-> Còn lại: P9 chia sẻ, P10b bàn giao. Test: 185 unit, 207 DB, 42 E2E; đã chạy thử toàn vòng đời trên bản build production.
+> **Tiến độ đến 02/12/2026 — ~97% MVP (43,3/44,5 ngày-công). Phần code đã xong.**
+> Xong: GĐ1, GĐ2, GĐ3 (kể cả ảnh thu nhỏ + `srcset`), lõi đơn hàng, P7, P6, P8, P9 (ảnh ghép `next/og` + Web Share),
+> P10b phần code (tự xóa dữ liệu người bán hết hạn lưu, dọn ảnh mồ côi). GĐ4 xong phần code (env, log,
+> `/api/health`, CI, `vercel.json`, `docs/DEPLOY.md`).
+> Còn lại (cần tài khoản của chủ dự án): deploy thật + tên miền, diễn tập khôi phục sao lưu.
+> Test: 193 unit, 219 DB, 43 E2E; đã chạy thử toàn vòng đời trên bản build production.
 
 ## Context
 

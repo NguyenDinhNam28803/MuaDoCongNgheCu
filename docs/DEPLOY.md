@@ -49,7 +49,7 @@ thì server **dừng ngay** và log ghi rõ tên biến thiếu (không bao gi�
 ## 4. Cron dọn dẹp
 
 `/api/cron/cleanup` (bảo vệ bằng `Authorization: Bearer <CRON_SECRET>`; Vercel Cron tự gửi header này khi có biến
-`CRON_SECRET`): hủy đơn online quá hạn giữ, thả máy, xóa phiên hết hạn, xóa nhật ký đăng nhập/giới hạn > 30 ngày.
+`CRON_SECRET`): hủy đơn online quá hạn giữ, thả máy, xóa phiên hết hạn, xóa nhật ký đăng nhập/giới hạn > 30 ngày; khi có kho ảnh: xóa thông tin người bán quá thời hạn lưu (Cài đặt) và ảnh mồ côi (tải lên nhưng không phiếu nào dùng, cũ hơn 48 giờ). Kết quả trả về JSON có số lượng từng việc để kiểm tra trong log cron.
 
 - `vercel.json` đặt **mỗi ngày 1 lần** (03:00 giờ VN) vì gói Hobby của Vercel chỉ cho cron hằng ngày.
 - Gói Pro: đổi `schedule` thành `*/15 * * * *`. Hoặc dùng dịch vụ cron ngoài (cron-job.org…) gọi GET mỗi 15 phút

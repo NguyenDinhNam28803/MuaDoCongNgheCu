@@ -14,7 +14,7 @@ Tài liệu này có hai phần:
 - Web cho **một cửa hàng 1–2 người** vừa quản lý kho vừa bán đồ công nghệ mới và cũ (điện thoại, laptop, máy tính bảng, đồng hồ, phụ kiện).
 - Điểm khác biệt: mỗi máy cũ có **"hộ chiếu thiết bị"** công khai (ảnh thật, checklist kiểm định, % pin, hạng A/B/C, linh kiện đã thay).
 - Một ứng dụng **Next.js 16** duy nhất phục vụ cả website khách (`/`) và trang quản trị (`/admin`); dữ liệu ở **PostgreSQL** qua **Prisma 7**; ảnh ở kho **S3** (SeaweedFS khi dev, Cloudflare R2 khi chạy thật).
-- Đã xong: đăng nhập, catalog, nhập máy, kiểm định, website, **bán tại quầy + phiếu bảo hành, đặt giữ máy online + VietQR, đơn hàng, trả máy, báo cáo lãi/tồn kho/sổ doanh thu**, CI và hướng dẫn deploy. **Chưa có:** chia sẻ Facebook/Zalo (P9), bản chạy thật + sao lưu (P10b).
+- Đã xong: đăng nhập, catalog, nhập máy, kiểm định, website, **bán tại quầy + phiếu bảo hành, đặt giữ máy online + VietQR, đơn hàng, trả máy, báo cáo lãi/tồn kho/sổ doanh thu**, chia sẻ Facebook/Zalo, tự xóa dữ liệu người bán hết hạn lưu + dọn ảnh mồ côi, ảnh thu nhỏ cho website, CI và hướng dẫn deploy. **Chưa có:** bản chạy thật + diễn tập khôi phục sao lưu (cần tài khoản hosting của chủ dự án).
 - Mọi thao tác chính phải làm được **trên điện thoại trong vài phút** — đây là tiêu chí thiết kế quan trọng nhất.
 
 ### Bản đồ tài liệu
@@ -182,7 +182,12 @@ Vi phạm những quy tắc dưới đây là lỗi nghiêm trọng khi review:
 
 ## 9. Việc tiếp theo và task đầu tiên gợi ý
 
-Việc còn lại theo [kế hoạch 27/11](superpowers/plans/2026-11-27-ke-hoach-cai-tien-va-hoan-thien.md): **P9** (ảnh ghép `next/og` + Web Share API), **P10b** (deploy thật theo `docs/DEPLOY.md`, job lưu giữ dữ liệu người bán, dọn ảnh mồ côi, diễn tập khôi phục), ảnh `srcset` (GĐ3).
+Việc còn lại theo [kế hoạch 27/11](superpowers/plans/2026-11-27-ke-hoach-cai-tien-va-hoan-thien.md): deploy thật theo `docs/DEPLOY.md` (cần tài khoản của chủ dự án), gắn tên miền, diễn tập khôi phục sao lưu. Phần code của MVP đã xong.
+
+Ghi chú kỹ thuật cho phần làm sau cùng:
+
+- **Ảnh thu nhỏ**: key bản 480px suy ra từ key gốc (`thumbKeyOf` trong `src/server/storage/keys.ts`), không lưu riêng; `InspectionReport.hasThumbs` cho biết báo cáo có bản nhỏ hay không (báo cáo cũ = false → website dùng ảnh gốc).
+- **Job dọn dẹp** (`src/server/maintenance/`): `retention.ts` xóa ảnh giấy tờ trên kho **trước**, rồi mới xóa tên/SĐT trong DB; `photos.ts` chỉ xóa ảnh đúng định dạng, cũ hơn 48 giờ, không bản ghi nào tham chiếu, tối đa 500 ảnh/lần. Hai bước này chỉ chạy khi có kho ảnh (`S3_ENDPOINT`).
 
 Task nhỏ phù hợp để làm quen (độc lập, có sẵn file):
 
@@ -274,6 +279,8 @@ Mở đơn → **Trả máy** ở dòng máy đó → ghi lý do → **Nhận l�
 | Ngừng bán một model | Catalog → **Ẩn** (không xóa được khi đã có máy hoặc đơn) |
 | Nhập / xuất phụ kiện | Catalog → model phụ kiện → **Số lượng nhập thêm** (tối đa 100.000 mỗi lần) |
 | Thông tin shop trên website, chính sách bảo hành / đổi trả | **Cài đặt** |
+| Thời hạn lưu thông tin người bán (mặc định 24 tháng) | **Cài đặt** → hết hạn thì hệ thống tự xóa ảnh giấy tờ, tên, SĐT người bán (giữ ngày nhập, giá cho sổ sách); trang máy ghi "Đã xóa theo thời hạn lưu" |
+| Chia sẻ máy lên Facebook / Zalo | Website → trang máy → **Chia sẻ** (điện thoại mở bảng chia sẻ của máy; máy tính có nút Facebook và **Chép link** để dán vào Zalo). Link hiện ảnh ghép có tên máy, hạng, giá |
 | Thêm, khóa nhân viên, đổi mật khẩu nhân viên | **Nhân viên** (không khóa / đổi mật khẩu được tài khoản chủ khác) |
 
 ## 12. Sự cố thường gặp
@@ -296,5 +303,6 @@ Mở đơn → **Trả máy** ở dòng máy đó → ghi lý do → **Nhận l�
 
 - **Chưa deploy** bản chạy thật: các bước ở [`docs/DEPLOY.md`](DEPLOY.md); thông tin tài khoản hosting/R2/ngân hàng do chủ shop tự nhập vào biến môi trường của nền tảng và trang Cài đặt. **Sao lưu tự động** dựa vào PITR của dịch vụ Postgres — chưa diễn tập khôi phục.
 - Trên gói Vercel miễn phí, việc dọn dẹp tự động chạy **mỗi ngày một lần** (03:00): đơn quá hạn giữ có thể vẫn hiện "Chờ xác nhận" tới lúc đó, nhưng máy đã bán/đặt được cho người khác ngay khi hết hạn.
-- **Chưa có:** nút chia sẻ Facebook/Zalo (P9), tra bảo hành theo SĐT, giá vốn phụ kiện (báo cáo chỉ có doanh thu phụ kiện), hoàn tiền một phần.
+- Ảnh chụp **trước** khi có tính năng ảnh thu nhỏ vẫn hiện bình thường nhưng tải bản lớn; kiểm định lại máy sẽ có bản nhỏ.
+- **Chưa có:** tra bảo hành theo SĐT, giá vốn phụ kiện (báo cáo chỉ có doanh thu phụ kiện), hoàn tiền một phần.
 - Khách trả máy ở tháng sau thì doanh thu **tháng cũ** trong báo cáo giảm theo (không ghi bút toán âm) — khi đã chốt sổ với kế toán nên tải CSV lưu lại.
