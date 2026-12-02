@@ -13,6 +13,7 @@ import {
   listSitemapDevices,
 } from "@/server/shop/queries";
 import { getShopInfo } from "@/server/shop/settings";
+import { normalizeQuery } from "@/server/search";
 
 export async function shopInfo() {
   "use cache";
@@ -57,7 +58,15 @@ export type DeviceListParams = {
   page?: number;
 };
 
+/**
+ * Khóa cache lấy từ tham số, nên chuẩn hóa ô tìm kiếm trước: "Điện Thoại", "dien thoai", "dienthoai" dùng chung
+ * một mục cache, và chuỗi tùy ý dài bao nhiêu cũng chỉ còn tối đa 50 ký tự (không tạo vô hạn mục cache).
+ */
 export async function deviceList(params: DeviceListParams) {
+  return cachedDeviceList({ ...params, q: normalizeQuery(params.q) });
+}
+
+async function cachedDeviceList(params: DeviceListParams) {
   "use cache";
   cacheTag("devices");
   cacheLife("minutes");

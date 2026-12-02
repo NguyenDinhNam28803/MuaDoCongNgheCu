@@ -6,6 +6,7 @@ import type { Db } from "../db";
 import { assertCan } from "../auth/permissions";
 import type { SessionUser } from "../auth/session";
 import { isDbRule, isForeignKeyViolation, isNotFound, retryOnUniqueViolation } from "../db-errors";
+import { matchingProductIds, matchingVariantIds } from "../search";
 import { CatalogRuleError } from "./errors";
 import {
   productInputSchema,
@@ -174,27 +175,23 @@ export type ProductListItem = {
   listedDeviceCount: number;
 };
 
-const searchKey = (s: string) => slugify(s).replace(/-/g, "");
-
 export async function listProducts(
   db: Db,
   filter: { q?: string; category?: ProductCategory; includeArchived?: boolean },
 ): Promise<ProductListItem[]> {
+  const ids = filter.q?.trim() ? await matchingProductIds(db, filter.q) : null;
   const rows = await db.product.findMany({
     where: {
       ...(filter.category && { category: filter.category }),
       ...(!filter.includeArchived && { archived: false }),
+      ...(ids && { id: { in: ids } }),
     },
     orderBy: { name: "asc" },
     include: {
       variants: { select: { archived: true, _count: { select: { devices: { where: { status: "LISTED" } } } } } },
     },
   });
-  const q = filter.q ? searchKey(filter.q) : "";
-
-  return rows
-    .filter((p) => !q || searchKey(`${p.brand} ${p.name}`).includes(q))
-    .map((p) => ({
+  return rows.map((p) => ({
       id: p.id,
       slug: p.slug,
       name: p.name,
@@ -294,32 +291,21 @@ export async function searchVariants(
   q: string,
   opts: { serializedOnly?: boolean } = {},
 ): Promise<VariantSearchResult[]> {
-  const key = searchKey(q);
-  if (!key) return [];
+  const ids = await matchingVariantIds(db, q, { serializedOnly: opts.serializedOnly, visibleOnly: true });
+  if (ids.length === 0) return [];
   const rows = await db.productVariant.findMany({
-    where: {
-      archived: false,
-      product: { archived: false },
-      ...(opts.serializedOnly && { isSerialized: true }),
-    },
+    where: { id: { in: ids } },
     include: { product: { select: { name: true, brand: true, category: true } } },
-    orderBy: [{ product: { name: "asc" } }, { createdAt: "asc" }],
+    orderBy: [{ product: { name: "asc" } }, { createdAt: "asc" }, { id: "asc" }],
+    take: 20,
   });
-
-  const results: VariantSearchResult[] = [];
-  for (const v of rows) {
-    const label = variantLabel(v);
-    if (!searchKey(`${v.product.brand} ${v.product.name} ${label}`).includes(key)) continue;
-    results.push({
-      variantId: v.id,
-      productName: v.product.name,
-      label,
-      category: v.product.category,
-      isSerialized: v.isSerialized,
-      referencePrice: v.referencePrice,
-      newPrice: v.newPrice,
-    });
-    if (results.length === 20) break;
-  }
-  return results;
+  return rows.map((v) => ({
+    variantId: v.id,
+    productName: v.product.name,
+    label: variantLabel(v),
+    category: v.product.category,
+    isSerialized: v.isSerialized,
+    referencePrice: v.referencePrice,
+    newPrice: v.newPrice,
+  }));
 }

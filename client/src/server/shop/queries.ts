@@ -3,9 +3,9 @@
 import type { Condition, DeviceStatus, Grade, ProductCategory } from "@/generated/prisma/enums";
 import type { Prisma } from "@/generated/prisma/client";
 import { slugify } from "@/lib/slug";
+import { matchingVariantIds } from "../search";
 import type { Db } from "../db";
 import { variantLabel } from "../catalog/products";
-import { CATEGORY_LABEL } from "../catalog/schemas";
 import { availableForSaleWhere } from "../devices/service";
 import type { ChecklistResult } from "../inspection/templates";
 import { publicUrl } from "../storage/s3";
@@ -92,21 +92,6 @@ function toCard(row: CardRow): PublicDeviceCard {
   };
 }
 
-const searchKey = (s: string) => slugify(s).replace(/-/g, "");
-
-async function searchVariantIds(db: Db, q: string): Promise<string[]> {
-  const key = searchKey(q);
-  const variants = await db.productVariant.findMany({
-    where: { isSerialized: true },
-    select: { id: true, storage: true, ram: true, color: true, product: { select: { name: true, brand: true, category: true } } },
-  });
-  return variants
-    .filter((v) =>
-      searchKey(`${CATEGORY_LABEL[v.product.category]} ${v.product.brand} ${v.product.name} ${variantLabel(v)}`).includes(key),
-    )
-    .map((v) => v.id);
-}
-
 /** Model hoặc biến thể chủ shop đã ẩn thì máy của nó cũng không hiện trên website. */
 const notArchived: Prisma.DeviceWhereInput = { variant: { archived: false, product: { archived: false } } };
 
@@ -117,7 +102,9 @@ function onSaleWhere(now: Date): Prisma.DeviceWhereInput[] {
 
 async function publicWhere(db: Db, filter: PublicDeviceFilter, now: Date): Promise<Prisma.DeviceWhereInput> {
   const and: Prisma.DeviceWhereInput[] = onSaleWhere(now);
-  if (filter.q?.trim()) and.push({ variantId: { in: await searchVariantIds(db, filter.q) } });
+  if (filter.q?.trim()) {
+    and.push({ variantId: { in: await matchingVariantIds(db, filter.q, { serializedOnly: true, includeCategory: true }) } });
+  }
   if (filter.category) and.push({ variant: { product: { category: filter.category } } });
   if (filter.condition) and.push({ condition: filter.condition });
   if (filter.grade) and.push({ grade: filter.grade });
