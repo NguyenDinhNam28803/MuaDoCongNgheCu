@@ -2,20 +2,11 @@
 import type { Instrumentation } from "next";
 
 export async function register() {
-  if (process.env.NEXT_RUNTIME !== "nodejs") return;
-  const { checkEnv } = await import("./server/env");
-  const production = process.env.NODE_ENV === "production";
-  const { errors, warnings } = checkEnv(process.env, production);
-  for (const w of warnings) console.warn(JSON.stringify({ level: "warn", msg: w, source: "env" }));
-  if (errors.length === 0) return;
-  const message = `Cấu hình môi trường sai: ${errors.join("; ")}`;
-  // Production: dừng hẳn (fail-fast) để nền tảng deploy báo lỗi ngay. Next.js chỉ ghi log khi register() ném lỗi
-  // rồi vẫn phục vụ request, nên phải tự thoát tiến trình. Dev: chỉ cảnh báo.
-  if (production) {
-    console.error(JSON.stringify({ level: "fatal", msg: message, source: "env" }));
-    process.exit(1);
+  // Mẫu theo tài liệu Next.js: điều kiện NEXT_RUNTIME được thay hằng lúc build → bundle Edge không chứa process.exit.
+  if (process.env.NEXT_RUNTIME === "nodejs") {
+    const { checkEnvOnStartup } = await import("./instrumentation-node");
+    checkEnvOnStartup();
   }
-  console.warn(JSON.stringify({ level: "warn", msg: message, source: "env" }));
 }
 
 /**
