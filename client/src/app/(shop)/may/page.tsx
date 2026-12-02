@@ -12,6 +12,8 @@ import { parsePageParam } from "@/lib/page-param";
 export const metadata: Metadata = {
   title: "Tất cả máy đang bán",
   description: "Điện thoại, laptop, máy tính bảng mới và đã qua sử dụng, có báo cáo kiểm định từng máy.",
+  // Mọi biến thể bộ lọc/trang (?q=, ?min=, ?page=) quy về một trang gốc cho công cụ tìm kiếm, tránh trùng lặp.
+  alternates: { canonical: "/may" },
 };
 
 const CATEGORIES = ["PHONE", "LAPTOP", "TABLET", "WATCH", "OTHER"] as const;

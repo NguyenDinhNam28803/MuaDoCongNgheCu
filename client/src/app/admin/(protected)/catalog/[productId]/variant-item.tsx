@@ -22,11 +22,12 @@ export function VariantItem({ productId, v }: { productId: string; v: VariantDet
     if (r.ok) setEditing(false);
     return r;
   }, {});
-  const [archiveState, archiveAction] = useActionState<FormState, FormData>(
+  const [archiveState, archiveAction, archiving] = useActionState<FormState, FormData>(
     () => setVariantArchivedAction(productId, v.id, !v.archived),
     {},
   );
-  const [deleteState, deleteAction] = useActionState<FormState, FormData>(
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleteState, deleteAction, deleting] = useActionState<FormState, FormData>(
     () => deleteVariantAction(productId, v.id),
     {},
   );
@@ -90,17 +91,26 @@ export function VariantItem({ productId, v }: { productId: string; v: VariantDet
           {editing ? "Đóng" : "Sửa"}
         </Button>
         <form action={archiveAction}>
-          <Button type="submit" size="sm" variant="ghost">
+          <Button type="submit" size="sm" variant="ghost" disabled={archiving}>
             {v.archived ? "Hiện" : "Ẩn"}
           </Button>
         </form>
-        {v.canDelete && (
-          <form action={deleteAction}>
-            <Button type="submit" size="sm" variant="destructive">
+        {v.canDelete &&
+          (confirmingDelete ? (
+            // Xác nhận hai bước ngay trong nút: một lần chạm nhầm trên điện thoại không xóa mất biến thể.
+            <form action={deleteAction} className="flex items-center gap-2">
+              <Button type="submit" size="sm" variant="destructive" disabled={deleting}>
+                {deleting ? "Đang xóa…" : "Bấm lần nữa để xóa"}
+              </Button>
+              <Button type="button" size="sm" variant="ghost" disabled={deleting} onClick={() => setConfirmingDelete(false)}>
+                Không xóa
+              </Button>
+            </form>
+          ) : (
+            <Button type="button" size="sm" variant="destructive" onClick={() => setConfirmingDelete(true)}>
               Xóa
             </Button>
-          </form>
-        )}
+          ))}
       </div>
       <FormError error={archiveState.error ?? deleteState.error} />
 

@@ -48,7 +48,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/admin/
             key={t}
             href={`/admin/kho?tab=${t}`}
             aria-current={t === tab ? "page" : undefined}
-            className={`shrink-0 rounded-full border px-3 py-1.5 text-sm font-semibold ${t === tab ? "border-ink bg-ink text-white" : "bg-card"}`}
+            className={`inline-flex min-h-11 shrink-0 items-center rounded-full border px-3.5 text-sm font-semibold ${t === tab ? "border-ink bg-ink text-white" : "bg-card"}`}
           >
             {TAB_LABEL[t]} ({counts[t]})
           </Link>
@@ -101,11 +101,23 @@ export default async function InventoryPage({ searchParams }: PageProps<"/admin/
 
       {pages > 1 && (
         <div className="flex items-center justify-between text-sm">
-          {page > 1 ? <Link href={href({ page: page - 1 })}>← Trước</Link> : <span />}
+          {page > 1 ? (
+            <Link href={href({ page: page - 1 })} className="inline-flex min-h-11 items-center px-2 font-semibold">
+              ← Trước
+            </Link>
+          ) : (
+            <span />
+          )}
           <span className="text-muted-foreground">
             Trang {page}/{pages}
           </span>
-          {page < pages ? <Link href={href({ page: page + 1 })}>Sau →</Link> : <span />}
+          {page < pages ? (
+            <Link href={href({ page: page + 1 })} className="inline-flex min-h-11 items-center px-2 font-semibold">
+              Sau →
+            </Link>
+          ) : (
+            <span />
+          )}
         </div>
       )}
     </div>

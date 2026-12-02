@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useId, useState } from "react";
+import { useActionState, useId, useMemo, useState } from "react";
 import { Choice } from "@/components/choice";
 import { MoneyInput } from "@/components/money-input";
 import { PhotoCapture } from "@/components/photo-capture";
@@ -70,6 +70,15 @@ export function InspectionForm({
   const [locked, setLocked] = useState("");
   const [wiped, setWiped] = useState("");
   const [decision, setDecision] = useState<"LIST" | "REFURBISH" | "REJECT">("LIST");
+  // Ô ảnh nào đang tải: khóa nút gửi tới khi tải xong, nếu không ảnh đó bị bỏ sót và server báo thiếu ảnh.
+  const [uploadingSlots, setUploadingSlots] = useState<Record<number, boolean>>({});
+  const onUploading = useMemo(
+    () =>
+      Array.from({ length: 6 }, (_, i) => (u: boolean) =>
+        setUploadingSlots((s) => (s[i] === u ? s : { ...s, [i]: u }))),
+    [],
+  );
+  const photoUploading = Object.values(uploadingSlots).some(Boolean);
   const effectiveDecision = locked === "yes" ? "REJECT" : decision;
   const answered = items.filter((i) => results[i.key]).length;
   const issues = items.filter((i) => results[i.key] === "issue").length;
@@ -204,7 +213,7 @@ export function InspectionForm({
 
       <Card title={`Ảnh thật (${isUsed ? "4–6" : "1–6"} ảnh)`}>
         {Array.from({ length: photoSlots }, (_, i) => (
-          <PhotoCapture key={i} kind="device" name="photoKeys" label={`Ảnh ${i + 1}`} />
+          <PhotoCapture key={i} kind="device" name="photoKeys" label={`Ảnh ${i + 1}`} onUploadingChange={onUploading[i]} />
         ))}
         {photoSlots < 6 && (
           <Button type="button" variant="outline" className="h-11 rounded-xl border-dashed" onClick={() => setPhotoSlots((n) => n + 1)}>
@@ -263,8 +272,8 @@ export function InspectionForm({
         </p>
       )}
       <div className="sticky bottom-[4.5rem] z-10 -mx-4 border-t bg-surface/95 px-4 py-3 backdrop-blur md:bottom-0 md:mx-0 md:rounded-2xl md:border">
-        <Button type="submit" disabled={pending} className="h-13 w-full rounded-xl text-base">
-          {pending ? "Đang lưu…" : "Lưu kiểm định"}
+        <Button type="submit" disabled={pending || photoUploading} className="h-13 w-full rounded-xl text-base">
+          {pending ? "Đang lưu…" : photoUploading ? "Đang tải ảnh…" : "Lưu kiểm định"}
         </Button>
       </div>
     </form>

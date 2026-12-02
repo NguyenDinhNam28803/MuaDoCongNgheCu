@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Be_Vietnam_Pro, JetBrains_Mono } from "next/font/google";
+import { siteUrl } from "@/lib/site-url";
 import "./globals.css";
 
 // TECNOVA: Be Vietnam Pro (thiết kế cho tiếng Việt) + JetBrains Mono cho số liệu kiểm định.
@@ -16,6 +17,8 @@ const mono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
+  // URL tuyệt đối cho canonical, Open Graph, sitemap — thiếu thì Next tự lấy localhost trên production.
+  metadataBase: new URL(siteUrl()),
   title: { default: "TECNOVA", template: "%s · TECNOVA" },
   description: "Điện thoại, laptop, phụ kiện mới và đã qua sử dụng — kiểm định minh bạch từng máy.",
 };

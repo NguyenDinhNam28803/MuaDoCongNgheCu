@@ -18,6 +18,8 @@ export function IdDocButton({ deviceId }: { deviceId: string }) {
         onClick={() => {
           // Mở tab ngay trong sự kiện bấm để không bị chặn popup, rồi gán URL ký sau.
           const tab = window.open("", "_blank");
+          // Tab mới không được giữ tham chiếu ngược về trang quản trị (tương đương noopener).
+          if (tab) tab.opener = null;
           start(async () => {
             const r = await viewIdDocAction(deviceId);
             if ("url" in r && tab) {

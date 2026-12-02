@@ -1,7 +1,7 @@
 "use client";
 
 import { Camera, RotateCcw } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { requestUploadAction } from "@/app/admin/(protected)/upload-actions";
@@ -18,17 +18,24 @@ export function PhotoCapture({
   name,
   label,
   required,
+  onUploadingChange,
 }: {
   kind: PhotoKind;
   name: string;
   label: string;
   required?: boolean;
+  /** Báo cho form cha khi ảnh đang tải, để khóa nút gửi (gửi lúc này thì key ảnh còn trống → lỗi). */
+  onUploadingChange?: (uploading: boolean) => void;
 }) {
   const id = useId();
   const fileRef = useRef<HTMLInputElement>(null);
   const [lastFile, setLastFile] = useState<File | null>(null);
   const [status, setStatus] = useState<Status>({ state: "idle" });
   const [preview, setPreview] = useState<string | null>(null);
+  const uploading = status.state === "uploading";
+  useEffect(() => {
+    onUploadingChange?.(uploading);
+  }, [uploading, onUploadingChange]);
 
   async function upload(file: File) {
     setLastFile(file);

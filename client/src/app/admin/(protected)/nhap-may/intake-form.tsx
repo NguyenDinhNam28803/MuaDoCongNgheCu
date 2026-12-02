@@ -57,6 +57,7 @@ function IntakeFormInner({ onReset }: { onReset: () => void }) {
   const [rows, setRows] = useState<string[]>(["r0"]);
   const nextRow = useRef(1);
   const [blocking, setBlocking] = useState<Record<string, boolean>>({});
+  const [photoUploading, setPhotoUploading] = useState(false);
 
   const onBlockingChange = useCallback((row: string, value: boolean) => {
     setBlocking((b) => (b[row] === value ? b : { ...b, [row]: value }));
@@ -122,7 +123,13 @@ function IntakeFormInner({ onReset }: { onReset: () => void }) {
             inputMode="tel"
             defaultValue={valueOf(state.values, "sellerPhone")}
           />
-          <PhotoCapture kind="id-doc" name="idDocKey" label="Ảnh CCCD/giấy tờ" required />
+          <PhotoCapture
+            kind="id-doc"
+            name="idDocKey"
+            label="Ảnh CCCD/giấy tờ"
+            required
+            onUploadingChange={setPhotoUploading}
+          />
           <p className="-mt-1 text-xs text-muted-foreground">Lưu riêng, chỉ chủ cửa hàng xem được.</p>
           <label className="flex items-start gap-2.5 text-sm leading-snug">
             <input
@@ -192,8 +199,8 @@ function IntakeFormInner({ onReset }: { onReset: () => void }) {
           </span>
           {hasBlocking && <span className="font-semibold text-warn">Có máy không nhận được</span>}
         </p>
-        <Button type="submit" disabled={pending || hasBlocking} className="h-13 rounded-xl text-base">
-          {pending ? "Đang nhập…" : "Nhập kho"}
+        <Button type="submit" disabled={pending || hasBlocking || photoUploading} className="h-13 rounded-xl text-base">
+          {pending ? "Đang nhập…" : photoUploading ? "Đang tải ảnh…" : "Nhập kho"}
         </Button>
       </div>
     </form>
