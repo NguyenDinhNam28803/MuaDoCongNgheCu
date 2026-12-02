@@ -222,6 +222,8 @@ async function writeIntake(
         });
         // Vòng cũ (phiếu nhập, giá vốn, chi phí của lần trước) được giữ nguyên; Device chỉ mang bản sao vòng mới.
         await startNewCycle(tx, { deviceId: check.deviceId, acquisitionId: acquisition.id, costPrice: device.costPrice, now });
+        // Dòng đơn của lần bán trước nhả máy ra (vẫn là doanh thu thật), để máy bán được lần nữa.
+        await tx.orderItem.updateMany({ where: { deviceId: check.deviceId, releasedAt: null }, data: { releasedAt: now } });
         deviceIds.push(check.deviceId);
       } else {
         const created = await tx.device.create({

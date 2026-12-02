@@ -85,6 +85,12 @@ enum OrderStatus {
   CANCELLED
 }
 
+enum PaymentStatus {
+  UNPAID
+  PAID
+  REFUNDED
+}
+
 enum PaymentMethod {
   CASH
   COD
@@ -108,6 +114,7 @@ model User {
   acquisitions Acquisition[]
   orders       Order[]
   sessions     Session[]
+  orderEvents  OrderEvent[]
 }
 
 /// Phiên đăng nhập. id = SHA-256 hex của token trong cookie (DB không lưu token gốc).
@@ -196,6 +203,8 @@ model Device {
   batteryPct    Int?
   /// Giữ máy: status = RESERVED và reservedUntil > now(). Hết hạn xử lý "lười".
   reservedUntil DateTime?
+  /// Đơn online đang giữ máy (null khi không giữ) — hủy đơn biết thả đúng máy
+  reservedOrderId String?
   /// Khóa lạc quan cho compare-and-set
   version       Int          @default(0)
   listedAt      DateTime?
@@ -211,6 +220,7 @@ model Device {
   orderItems  OrderItem[]
   warranties  Warranty[]
   cycles      DeviceCycle[]
+  reservedBy  Order?             @relation("ReservedOrder", fields: [reservedOrderId], references: [id])
 
   @@index([status, variantId])
   // Danh sách kho (lọc trạng thái, mới nhất trước) và website (đang bán, mới lên kệ trước)
@@ -238,6 +248,7 @@ model DeviceCycle {
   device      Device       @relation(fields: [deviceId], references: [id])
   acquisition Acquisition? @relation(fields: [acquisitionId], references: [id])
   costs       DeviceCost[]
+  orderItems  OrderItem[]
 
   @@unique([deviceId, seq])
   @@index([acquisitionId])
@@ -346,14 +357,42 @@ model Order {
   totalAmount   BigInt
   note          String?
   createdById   String? // null với đơn online
+  /// Link xem đơn cho khách (/don/<token>); ngẫu nhiên, không đoán được như mã đơn
+  accessToken   String        @unique
+  paymentStatus PaymentStatus @default(UNPAID)
+  paidAt        DateTime?
+  /// Đơn online: giữ máy tới lúc này
+  holdUntil     DateTime?
+  cancelReason  String?
+  completedAt   DateTime?
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
-  createdBy  User?      @relation(fields: [createdById], references: [id])
-  items      OrderItem[]
-  warranties Warranty[]
+  createdBy       User?        @relation(fields: [createdById], references: [id])
+  items           OrderItem[]
+  warranties      Warranty[]
+  events          OrderEvent[]
+  reservedDevices Device[]     @relation("ReservedOrder")
 
   @@index([customerPhone])
+  @@index([status, createdAt])
+  @@index([completedAt])
+}
+
+/// Nhật ký đơn hàng, chỉ ghi thêm (trigger forbid_mutation).
+model OrderEvent {
+  id         String       @id @default(cuid())
+  orderId    String
+  fromStatus OrderStatus?
+  toStatus   OrderStatus
+  actorId    String?
+  reason     String?
+  createdAt  DateTime     @default(now())
+
+  order Order @relation(fields: [orderId], references: [id])
+  actor User? @relation(fields: [actorId], references: [id])
+
+  @@index([orderId, createdAt])
 }
 
 /// Máy có serial: deviceId; phụ kiện: variantId + quantity.
@@ -366,8 +405,15 @@ model OrderItem {
   quantity           Int     @default(1)
   unitPrice          BigInt
   inspectionReportId String?
+  /// Vòng đời trong kho mà máy được bán ra (giá vốn, chi phí của đúng lần đó)
+  cycleId            String?
+  /// Dòng đơn không còn giữ máy (hủy, trả, hoặc máy đã được shop mua lại) — một máy chỉ thuộc MỘT dòng chưa nhả
+  releasedAt         DateTime?
+  /// Khách trả máy: không tính vào doanh thu
+  returnedAt         DateTime?
 
   order            Order             @relation(fields: [orderId], references: [id])
+  cycle            DeviceCycle?      @relation(fields: [cycleId], references: [id])
   device           Device?           @relation(fields: [deviceId], references: [id])
   variant          ProductVariant?   @relation(fields: [variantId], references: [id])
   inspectionReport InspectionReport? @relation(fields: [inspectionReportId], references: [id])

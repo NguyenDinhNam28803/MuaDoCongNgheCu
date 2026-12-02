@@ -39,7 +39,7 @@ export type Tx = Prisma.TransactionClient;
  */
 export async function transitionInTx(
   tx: Tx,
-  input: TransitionInput & { data?: Prisma.DeviceUpdateManyMutationInput },
+  input: TransitionInput & { data?: Prisma.DeviceUncheckedUpdateManyInput },
 ): Promise<void> {
   const { deviceId, from, to, expectedVersion, actorId = null, reason } = input;
   const now = input.now ?? new Date();
@@ -54,11 +54,12 @@ export async function transitionInTx(
     assertInspectionGate(latest);
   }
 
-  const data: Prisma.DeviceUpdateManyMutationInput = {
+  const data: Prisma.DeviceUncheckedUpdateManyInput = {
     ...input.data,
     status: to,
     version: { increment: 1 },
     reservedUntil: null,
+    reservedOrderId: null,
   };
   if (to === "LISTED") data.listedAt = now;
   if (to === "SOLD") data.soldAt = now;
@@ -86,6 +87,8 @@ export async function transition(db: Db, input: TransitionInput): Promise<void> 
 export interface ReserveInput {
   deviceId: string;
   holdMinutes: number;
+  /** Đơn online đang giữ máy (để hủy đơn thả đúng máy) */
+  orderId?: string | null;
   actorId?: string | null;
   reason?: string;
   now?: Date;
@@ -96,28 +99,31 @@ export interface ReserveInput {
  * chỉ một trong các yêu cầu đồng thời thành công; số dòng cập nhật = 0 → DeviceConflictError.
  */
 export async function reserveDevice(db: Db, input: ReserveInput): Promise<{ reservedUntil: Date }> {
+  return db.$transaction((tx) => reserveDeviceInTx(tx, input));
+}
+
+/** Như reserveDevice, nhưng chạy trong giao dịch có sẵn (vd. tạo đơn online + giữ máy là một thao tác). */
+export async function reserveDeviceInTx(tx: Tx, input: ReserveInput): Promise<{ reservedUntil: Date }> {
   const now = input.now ?? new Date();
   const reservedUntil = new Date(now.getTime() + input.holdMinutes * 60_000);
 
-  await db.$transaction(async (tx) => {
-    // Ghi đúng trạng thái trước đó: LISTED, hoặc RESERVED đã quá hạn (giữ lại sau khi hết hạn giữ).
-    const current = await tx.device.findUnique({ where: { id: input.deviceId }, select: { status: true } });
-    if (!current) throw new DeviceConflictError(input.deviceId);
-    const { count } = await tx.device.updateMany({
-      where: { id: input.deviceId, status: current.status, ...availableForSaleWhere(now) },
-      data: { status: "RESERVED", reservedUntil, version: { increment: 1 } },
-    });
-    if (count === 0) throw new DeviceConflictError(input.deviceId);
+  // Ghi đúng trạng thái trước đó: LISTED, hoặc RESERVED đã quá hạn (giữ lại sau khi hết hạn giữ).
+  const current = await tx.device.findUnique({ where: { id: input.deviceId }, select: { status: true } });
+  if (!current) throw new DeviceConflictError(input.deviceId);
+  const { count } = await tx.device.updateMany({
+    where: { id: input.deviceId, status: current.status, ...availableForSaleWhere(now) },
+    data: { status: "RESERVED", reservedUntil, reservedOrderId: input.orderId ?? null, version: { increment: 1 } },
+  });
+  if (count === 0) throw new DeviceConflictError(input.deviceId);
 
-    await tx.deviceEvent.create({
-      data: {
-        deviceId: input.deviceId,
-        fromStatus: current.status,
-        toStatus: "RESERVED",
-        actorId: input.actorId ?? null,
-        reason: input.reason ?? `Giữ máy đến ${reservedUntil.toISOString()}`,
-      },
-    });
+  await tx.deviceEvent.create({
+    data: {
+      deviceId: input.deviceId,
+      fromStatus: current.status,
+      toStatus: "RESERVED",
+      actorId: input.actorId ?? null,
+      reason: input.reason ?? `Giữ máy đến ${reservedUntil.toISOString()}`,
+    },
   });
 
   return { reservedUntil };
@@ -135,7 +141,7 @@ export async function releaseExpiredReservations(db: Db, now = new Date()): Prom
     await db.$transaction(async (tx) => {
       const { count } = await tx.device.updateMany({
         where: { id, status: "RESERVED", reservedUntil: { lt: now } },
-        data: { status: "LISTED", reservedUntil: null, version: { increment: 1 } },
+        data: { status: "LISTED", reservedUntil: null, reservedOrderId: null, version: { increment: 1 } },
       });
       if (count === 0) return; // đã được bán / gia hạn trong lúc dọn
       await tx.deviceEvent.create({

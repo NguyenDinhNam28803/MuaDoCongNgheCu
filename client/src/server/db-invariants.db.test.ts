@@ -49,7 +49,7 @@ describe("CHECK constraints", () => {
 
   it("order item is exactly one of device or accessory", async () => {
     const order = await db.order.create({
-      data: { code: "DH1", channel: "COUNTER", customerName: "A", customerPhone: "0900000001", paymentMethod: "CASH", totalAmount: 1n },
+      data: { code: "DH1", accessToken: "t1", channel: "COUNTER", customerName: "A", customerPhone: "0900000001", paymentMethod: "CASH", totalAmount: 1n },
     });
     const d = await device();
     expect(

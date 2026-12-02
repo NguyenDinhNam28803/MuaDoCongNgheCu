@@ -14,6 +14,16 @@ export type ShopInfo = {
   warrantyUsedDays: number;
   warrantyText: string;
   returnText: string;
+  /** Bảo hành máy mới (tháng), theo chính sách hãng */
+  warrantyNewMonths: number;
+  /** Đơn online giữ máy bao lâu (phút) trước khi tự hủy */
+  holdMinutes: number;
+  /** Ngân hàng nhận chuyển khoản (VietQR); để trống = không hiện mã QR */
+  bankBin: string;
+  bankAccountNo: string;
+  bankAccountName: string;
+  /** Máy tồn quá số ngày này thì báo cáo cảnh báo */
+  staleDays: number;
 };
 
 export const DEFAULT_SHOP_INFO: ShopInfo = {
@@ -27,6 +37,20 @@ export const DEFAULT_SHOP_INFO: ShopInfo = {
     "Máy đã qua sử dụng bảo hành 30 ngày lỗi phần cứng do nhà sản xuất. Máy mới bảo hành theo chính sách hãng.",
   returnText:
     "Đổi máy hoặc hoàn tiền trong 7 ngày nếu máy không đúng như mô tả trong báo cáo kiểm định. Mang theo phiếu bảo hành khi đổi trả.",
+  warrantyNewMonths: 12,
+  holdMinutes: 120,
+  bankBin: "",
+  bankAccountNo: "",
+  bankAccountName: "",
+  staleDays: 30,
+};
+
+/** Trường số: [nhỏ nhất, lớn nhất, thông báo lỗi]. */
+const NUMBER_FIELDS: Partial<Record<keyof ShopInfo, [number, number, string]>> = {
+  warrantyUsedDays: [0, 3650, "Số ngày bảo hành không hợp lệ"],
+  warrantyNewMonths: [0, 60, "Số tháng bảo hành máy mới không hợp lệ (0–60)"],
+  holdMinutes: [15, 1440, "Thời gian giữ máy phải từ 15 đến 1440 phút"],
+  staleDays: [1, 365, "Số ngày tồn kho phải từ 1 đến 365"],
 };
 
 const KEY = "shop.info";
@@ -57,6 +81,12 @@ const storedSchema = z
     warrantyUsedDays: z.number().int().nonnegative(),
     warrantyText: z.string(),
     returnText: z.string(),
+    warrantyNewMonths: z.number().int().nonnegative(),
+    holdMinutes: z.number().int().positive(),
+    bankBin: z.string(),
+    bankAccountNo: z.string(),
+    bankAccountName: z.string(),
+    staleDays: z.number().int().positive(),
   })
   .partial();
 
@@ -79,15 +109,23 @@ export async function saveShopInfo(db: Db, actor: SessionUser, patch: Partial<Sh
 
   for (const [k, raw] of Object.entries(patch) as [keyof ShopInfo, unknown][]) {
     if (raw === undefined) continue;
-    if (k === "warrantyUsedDays") {
-      if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 0 || raw > 3650) {
-        throw new ShopSettingError("Số ngày bảo hành không hợp lệ");
-      }
-      next.warrantyUsedDays = raw;
+    const range = NUMBER_FIELDS[k];
+    if (range) {
+      const [min, max, message] = range;
+      if (typeof raw !== "number" || !Number.isInteger(raw) || raw < min || raw > max) throw new ShopSettingError(message);
+      (next as Record<string, unknown>)[k] = raw;
       continue;
     }
     const value = String(raw).trim();
-    if (k === "phone" || k === "zalo") {
+    if (k === "bankBin" || k === "bankAccountNo") {
+      // BIN ngân hàng 6 số (theo NAPAS); số tài khoản tối đa 19 số. Để trống = tắt VietQR.
+      const ok = value === "" || (k === "bankBin" ? /^\d{6}$/.test(value) : /^\d{4,19}$/.test(value));
+      if (!ok) throw new ShopSettingError(k === "bankBin" ? "Mã BIN ngân hàng gồm 6 chữ số" : "Số tài khoản không hợp lệ");
+      next[k] = value;
+    } else if (k === "bankAccountName") {
+      if (value.length > 50) throw new ShopSettingError("Tên chủ tài khoản tối đa 50 ký tự");
+      next[k] = value.toUpperCase();
+    } else if (k === "phone" || k === "zalo") {
       const phone = normalizePhone(value);
       if (!phone) throw new ShopSettingError("Số điện thoại không hợp lệ");
       next[k] = phone;
@@ -95,7 +133,7 @@ export async function saveShopInfo(db: Db, actor: SessionUser, patch: Partial<Sh
       if (k === "name" && !value) throw new ShopSettingError("Vui lòng nhập tên cửa hàng");
       const max = MAX_LENGTH[k];
       if (max && value.length > max) throw new ShopSettingError(`Nội dung quá dài (tối đa ${max} ký tự)`);
-      next[k] = value;
+      (next as Record<string, unknown>)[k] = value;
     }
   }
 
