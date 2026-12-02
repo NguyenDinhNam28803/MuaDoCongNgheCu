@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import type { ProductCategory } from "@/generated/prisma/enums";
 import { parseVndInput } from "@/lib/money";
 import { requirePermission } from "@/lib/auth/dal";
+import { formValues, type FormValues } from "@/lib/form-values";
 import { ForbiddenError } from "@/server/auth/permissions";
 import type { SessionUser } from "@/server/auth/session";
 import { prisma } from "@/server/db";
@@ -21,7 +22,7 @@ import {
 } from "@/server/catalog/products";
 import { adjustAccessoryStock } from "@/server/catalog/stock";
 
-export type FormState = { error?: string; ok?: boolean };
+export type FormState = { error?: string; ok?: boolean; values?: FormValues };
 
 const text = (fd: FormData, key: string) => String(fd.get(key) ?? "").trim();
 
@@ -48,12 +49,19 @@ function variantFromForm(fd: FormData, isSerialized: boolean): VariantInput {
   };
 }
 
-async function run(productId: string | null, fn: (actor: SessionUser) => Promise<void>): Promise<FormState> {
+/** `fd`: khi có lỗi, trả lại giá trị đã gửi để form không xóa trắng. */
+async function run(
+  productId: string | null,
+  fn: (actor: SessionUser) => Promise<void>,
+  fd?: FormData,
+): Promise<FormState> {
   const actor = await requirePermission("catalog.manage");
   try {
     await fn(actor);
   } catch (e) {
-    if (e instanceof CatalogRuleError || e instanceof ForbiddenError) return { error: e.message };
+    if (e instanceof CatalogRuleError || e instanceof ForbiddenError) {
+      return { error: e.message, ...(fd && { values: formValues(fd) }) };
+    }
     throw e;
   }
   updateTag("devices"); // tên model, ẩn/hiện, tồn phụ kiện hiển thị trên website
@@ -67,19 +75,19 @@ export async function createProductAction(_prev: FormState, fd: FormData): Promi
   const state = await run(null, async (actor) => {
     const isSerialized = fd.get("accessory") !== "on";
     ({ productId } = await createProduct(prisma, actor, { ...productFromForm(fd), firstVariant: variantFromForm(fd, isSerialized) }));
-  });
+  }, fd);
   if (state.error) return state;
   redirect(`/admin/catalog/${productId}`);
 }
 
 export async function updateProductAction(productId: string, _prev: FormState, fd: FormData): Promise<FormState> {
-  return run(productId, (actor) => updateProduct(prisma, actor, productId, productFromForm(fd)));
+  return run(productId, (actor) => updateProduct(prisma, actor, productId, productFromForm(fd)), fd);
 }
 
 export async function addVariantAction(productId: string, _prev: FormState, fd: FormData): Promise<FormState> {
   return run(productId, async (actor) => {
     await addVariant(prisma, actor, productId, variantFromForm(fd, fd.get("isSerialized") === "true"));
-  });
+  }, fd);
 }
 
 export async function updateVariantAction(
@@ -88,7 +96,11 @@ export async function updateVariantAction(
   _prev: FormState,
   fd: FormData,
 ): Promise<FormState> {
-  return run(productId, (actor) => updateVariant(prisma, actor, variantId, variantFromForm(fd, fd.get("isSerialized") === "true")));
+  return run(
+    productId,
+    (actor) => updateVariant(prisma, actor, variantId, variantFromForm(fd, fd.get("isSerialized") === "true")),
+    fd,
+  );
 }
 
 export async function setProductArchivedAction(productId: string, archived: boolean): Promise<FormState> {
@@ -113,5 +125,5 @@ export async function adjustStockAction(
     const qty = Number(text(fd, "qty"));
     if (!Number.isInteger(qty) || qty <= 0) throw new CatalogRuleError("Số lượng phải là số nguyên dương");
     await adjustAccessoryStock(prisma, actor, variantId, fd.get("op") === "out" ? -qty : qty);
-  });
+  }, fd);
 }

@@ -2,11 +2,12 @@
 
 import { revalidatePath, updateTag } from "next/cache";
 import { requirePermission } from "@/lib/auth/dal";
+import { formValues, type FormValues } from "@/lib/form-values";
 import { prisma } from "@/server/db";
 import { ForbiddenError } from "@/server/auth/permissions";
 import { ShopSettingError, saveShopInfo } from "@/server/shop/settings";
 
-export type FormState = { error?: string; ok?: boolean };
+export type FormState = { error?: string; ok?: boolean; values?: FormValues };
 
 export async function saveShopInfoAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const actor = await requirePermission("user.manage");
@@ -25,7 +26,7 @@ export async function saveShopInfoAction(_prev: FormState, fd: FormData): Promis
       returnText: text("returnText"),
     });
   } catch (e) {
-    if (e instanceof ShopSettingError || e instanceof ForbiddenError) return { error: e.message };
+    if (e instanceof ShopSettingError || e instanceof ForbiddenError) return { error: e.message, values: formValues(fd) };
     throw e;
   }
   updateTag("shop");

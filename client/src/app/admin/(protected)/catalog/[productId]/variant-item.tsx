@@ -107,7 +107,7 @@ export function VariantItem({ productId, v }: { productId: string; v: VariantDet
       {editing && (
         <form action={editAction} className="flex flex-col gap-3 border-t pt-3">
           <input type="hidden" name="isSerialized" value={String(v.isSerialized)} />
-          <VariantFields defaults={v} isSerialized={v.isSerialized} />
+          <VariantFields defaults={v} values={editState.values} isSerialized={v.isSerialized} />
           <FormError error={editState.error} />
           <Button type="submit" disabled={saving} className="h-11">
             Lưu biến thể

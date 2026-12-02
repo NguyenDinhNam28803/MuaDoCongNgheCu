@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import type { Condition, Grade, ProductCategory } from "@/generated/prisma/enums";
 import { GRADE_CRITERIA, checklistFor, partsFor, type ChecklistResultValue } from "@/server/inspection/templates";
 import { submitInspectionAction, type FormState } from "../actions";
+import { checkedOf, listOf, valueOf } from "@/lib/form-values";
 
 const RESULT_LABEL: Record<ChecklistResultValue, string> = { ok: "Đạt", issue: "Lỗi", na: "Không áp dụng" };
 const REGIONS = ["VN/A", "LL/A", "J/A", "ZA/A", "KH/A", "CH/A"];
@@ -122,6 +123,7 @@ export function InspectionForm({
             {results[item.key] === "issue" && (
               <Input
                 name={`note-${item.key}`}
+                defaultValue={valueOf(state.values, `note-${item.key}`)}
                 aria-label={`Ghi chú: ${item.label}`}
                 placeholder="Mô tả lỗi, vd: loa ngoài hơi rè"
                 className="h-10 border-warn bg-warn-soft"
@@ -135,11 +137,11 @@ export function InspectionForm({
         <div className="grid grid-cols-2 gap-3">
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={batteryId}>% pin</Label>
-            <Input id={batteryId} name="batteryPct" type="number" inputMode="numeric" min={0} max={100} className="h-11 font-mono text-base" />
+            <Input id={batteryId} name="batteryPct" defaultValue={valueOf(state.values, "batteryPct")} type="number" inputMode="numeric" min={0} max={100} className="h-11 font-mono text-base" />
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={regionId}>Mã vùng</Label>
-            <Input id={regionId} name="regionCode" list={`${regionId}-list`} className="h-11 font-mono text-base" />
+            <Input id={regionId} name="regionCode" defaultValue={valueOf(state.values, "regionCode")} list={`${regionId}-list`} className="h-11 font-mono text-base" />
             <datalist id={`${regionId}-list`}>
               {REGIONS.map((r) => (
                 <option key={r} value={r} />
@@ -176,7 +178,13 @@ export function InspectionForm({
           <legend className="mb-1 text-sm font-semibold">Linh kiện đã thay</legend>
           <div className="flex flex-wrap gap-1.5">
             {parts.map((p) => (
-              <Choice key={p} type="checkbox" name="replacedParts" value={p} className="min-h-9 rounded-full px-3.5 text-[13px]">
+              <Choice
+                key={p}
+                type="checkbox"
+                name="replacedParts"
+                value={p}
+                defaultChecked={listOf(state.values, "replacedParts").includes(p)}
+                className="min-h-9 rounded-full px-3.5 text-[13px]">
                 {p}
               </Choice>
             ))}
@@ -184,7 +192,12 @@ export function InspectionForm({
         </fieldset>
 
         <label className="flex items-center gap-2.5 text-sm">
-          <input type="checkbox" name="isRefurbished" className="size-5 accent-brand" />
+          <input
+            type="checkbox"
+            name="isRefurbished"
+            defaultChecked={checkedOf(state.values, "isRefurbished")}
+            className="size-5 accent-brand"
+          />
           Máy đã được tân trang (thay linh kiện, làm mới vỏ)
         </label>
       </Card>
@@ -236,6 +249,7 @@ export function InspectionForm({
           <textarea
             id={notesId}
             name="notes"
+            defaultValue={valueOf(state.values, "notes")}
             rows={3}
             placeholder={effectiveDecision === "REJECT" ? "Lý do loại bỏ (bắt buộc)" : "Không bắt buộc"}
             className="rounded-xl border-[1.5px] border-input bg-background px-3 py-2 text-base"

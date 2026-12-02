@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { ShopInfo } from "@/server/shop/settings";
 import { saveShopInfoAction, type FormState } from "./actions";
+import { valueOf } from "@/lib/form-values";
 
 function Field({ label, name, defaultValue, type = "text", multiline }: { label: string; name: keyof ShopInfo; defaultValue: string | number; type?: string; multiline?: boolean }) {
   const id = useId();
@@ -25,14 +26,14 @@ export function SettingsForm({ info }: { info: ShopInfo }) {
   const [state, action, pending] = useActionState<FormState, FormData>(saveShopInfoAction, {});
   return (
     <form action={action} className="flex flex-col gap-4">
-      <Field label="Tên cửa hàng" name="name" defaultValue={info.name} />
-      <Field label="Số điện thoại" name="phone" type="tel" defaultValue={info.phone} />
-      <Field label="Số Zalo" name="zalo" type="tel" defaultValue={info.zalo} />
-      <Field label="Địa chỉ" name="address" defaultValue={info.address} />
-      <Field label="Giờ mở cửa" name="hours" defaultValue={info.hours} />
-      <Field label="Số ngày bảo hành máy cũ" name="warrantyUsedDays" type="number" defaultValue={info.warrantyUsedDays} />
-      <Field label="Chính sách bảo hành" name="warrantyText" defaultValue={info.warrantyText} multiline />
-      <Field label="Chính sách đổi trả" name="returnText" defaultValue={info.returnText} multiline />
+      <Field label="Tên cửa hàng" name="name" defaultValue={valueOf(state.values, "name") ?? info.name} />
+      <Field label="Số điện thoại" name="phone" type="tel" defaultValue={valueOf(state.values, "phone") ?? info.phone} />
+      <Field label="Số Zalo" name="zalo" type="tel" defaultValue={valueOf(state.values, "zalo") ?? info.zalo} />
+      <Field label="Địa chỉ" name="address" defaultValue={valueOf(state.values, "address") ?? info.address} />
+      <Field label="Giờ mở cửa" name="hours" defaultValue={valueOf(state.values, "hours") ?? info.hours} />
+      <Field label="Số ngày bảo hành máy cũ" name="warrantyUsedDays" type="number" defaultValue={valueOf(state.values, "warrantyUsedDays") ?? info.warrantyUsedDays} />
+      <Field label="Chính sách bảo hành" name="warrantyText" defaultValue={valueOf(state.values, "warrantyText") ?? info.warrantyText} multiline />
+      <Field label="Chính sách đổi trả" name="returnText" defaultValue={valueOf(state.values, "returnText") ?? info.returnText} multiline />
       {state.error && (
         <p role="alert" className="text-sm text-destructive">
           {state.error}

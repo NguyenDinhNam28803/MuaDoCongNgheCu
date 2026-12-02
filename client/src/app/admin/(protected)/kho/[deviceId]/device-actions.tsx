@@ -7,6 +7,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { DeviceStatus } from "@/generated/prisma/enums";
+import { valueOf } from "@/lib/form-values";
 import {
   finishRefurbishAction,
   startInspectionAction,
@@ -47,11 +48,11 @@ function FinishRefurbish({ deviceId }: { deviceId: string }) {
         <MoneyInput name="cost" label="Chi phí tân trang" />
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={noteId}>Đã làm gì</Label>
-          <Input id={noteId} name="note" placeholder="vd: thay pin, đánh bóng vỏ" className="h-11 text-base" />
+          <Input id={noteId} name="note" defaultValue={valueOf(state.values, "note")} placeholder="vd: thay pin, đánh bóng vỏ" className="h-11 text-base" />
         </div>
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={batteryId}>% pin sau tân trang</Label>
-          <Input id={batteryId} name="batteryPct" type="number" min={0} max={100} inputMode="numeric" className="h-11 text-base" />
+          <Input id={batteryId} name="batteryPct" defaultValue={valueOf(state.values, "batteryPct")} type="number" min={0} max={100} inputMode="numeric" className="h-11 text-base" />
         </div>
         <MoneyInput name="listPrice" label="Giá bán" required />
         <ErrorText error={state.error} />
