@@ -61,7 +61,9 @@ export async function transitionInTx(
     reservedUntil: null,
     reservedOrderId: null,
   };
-  if (to === "LISTED") data.listedAt = now;
+  // listedAt = lần lên kệ (sau kiểm định / tân trang). Hủy giữ máy (RESERVED → LISTED) không phải lần lên kệ mới:
+  // nếu ghi đè, máy nằm kệ lâu sẽ thành "hàng mới" trên website.
+  if (to === "LISTED" && from !== "RESERVED") data.listedAt = now;
   if (to === "SOLD") data.soldAt = now;
 
   const { count } = await tx.device.updateMany({

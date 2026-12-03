@@ -112,6 +112,8 @@ const baseSelect = {
   listPrice: true,
   listedAt: true,
   createdAt: true,
+  // Vòng đang mở: tuổi kho tính từ lúc máy vào kho lần này (cùng cách tính với trang Báo cáo).
+  cycles: { where: { endedAt: null }, take: 1, select: { startedAt: true } },
   variant: { select: { storage: true, ram: true, color: true, product: { select: { name: true } } } },
 } as const;
 
@@ -128,7 +130,7 @@ function toListItem(row: BaseRow, showCost: boolean, now: Date): DeviceListItem 
     grade: row.grade,
     status: row.status,
     listPrice: row.listPrice,
-    ageDays: inventoryAgeDays(row.listedAt ?? row.createdAt, now),
+    ageDays: inventoryAgeDays(row.cycles[0]?.startedAt ?? row.createdAt, now),
   };
   if (showCost && row.costPrice !== undefined) item.costPrice = row.costPrice;
   return item;
@@ -198,14 +200,21 @@ export async function countPipeline(db: Db, now: Date = new Date()): Promise<Pip
   };
 }
 
-/** Máy đang bán có tuổi kho vượt `staleDays` (cùng cách tính tuổi với danh sách kho). */
-export async function countStaleListed(db: Db, staleDays: number, now: Date = new Date()): Promise<number> {
-  const cut = new Date(now.getTime() - (staleDays + 1) * 86_400_000);
-  return db.device.count({
-    where: {
-      AND: [tabWhere("listed", now), { OR: [{ listedAt: { lte: cut } }, { listedAt: null, createdAt: { lte: cut } }] }],
-    },
-  });
+/** Máy còn trong kho (chưa bán, chưa loại). */
+export const IN_STOCK_STATUSES: DeviceStatus[] = ["INTAKE", "INSPECTING", "REFURBISHING", "LISTED", "RESERVED", "RETURNED"];
+
+/**
+ * Máy tồn kho quá `staleDays` ngày — định nghĩa DUY NHẤT dùng cho Tổng quan, Kho và Báo cáo: máy còn trong kho,
+ * tuổi tính từ ngày vào kho của vòng hiện tại (`inventoryAgeDays` > staleDays). Không dựa vào `listedAt`, nên khách
+ * đặt rồi hủy không làm máy "trẻ" lại.
+ */
+export function staleWhere(staleDays: number, now: Date): Prisma.DeviceWhereInput {
+  const cut = new Date(now.getTime() - (staleDays + 1) * 86_400_000); // tuổi ≥ staleDays + 1 ngày tròn
+  return { status: { in: IN_STOCK_STATUSES }, cycles: { some: { endedAt: null, startedAt: { lte: cut } } } };
+}
+
+export async function countStale(db: Db, staleDays: number, now: Date = new Date()): Promise<number> {
+  return db.device.count({ where: staleWhere(staleDays, now) });
 }
 
 export async function getDeviceDetail(
@@ -275,7 +284,9 @@ export async function getDeviceDetail(
     })),
   };
 
-  const cycles = (row as unknown as { cycles?: CycleRow[] }).cycles;
+  // `cycles` luôn có trong row (baseSelect lấy vòng đang mở để tính tuổi kho) → quyết định theo quyền, không theo
+  // việc trường có mặt hay không, kẻo lộ lịch sử nhập/giá vốn cho nhân viên.
+  const cycles = showCost && showSeller ? (row as unknown as { cycles: CycleRow[] }).cycles : undefined;
   if (cycles) {
     detail.cycles = cycles.map((c) => ({
       seq: c.seq,

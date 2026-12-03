@@ -20,7 +20,7 @@ import { formatVnd } from "@/lib/money";
 import { CHANNEL_LABEL, ORDER_STATUS_LABEL, formatDateTime } from "@/lib/order-labels";
 import { can } from "@/server/auth/permissions";
 import { prisma } from "@/server/db";
-import { countPipeline, countStaleListed } from "@/server/inventory/queries";
+import { countPipeline, countStale } from "@/server/inventory/queries";
 import { listOrders } from "@/server/orders/queries";
 import { getShopInfo } from "@/server/shop/settings";
 import { ORDER_TONE } from "./don-hang/tone";
@@ -36,7 +36,7 @@ export default async function AdminHomePage() {
   const shop = await getShopInfo(prisma);
   const [p, stale, pending, recent] = await Promise.all([
     countPipeline(prisma, now),
-    countStaleListed(prisma, shop.staleDays, now),
+    countStale(prisma, shop.staleDays, now),
     canSell ? prisma.order.count({ where: { status: "PENDING" } }) : Promise.resolve(0),
     canSell ? listOrders(prisma, user, { page: 1 }).then((r) => r.items.slice(0, 5)) : Promise.resolve([]),
   ]);
@@ -66,8 +66,9 @@ export default async function AdminHomePage() {
       tone: "warn" as const,
       icon: AlertTriangle,
       title: `${stale} máy tồn kho quá ${shop.staleDays} ngày`,
-      desc: "Cân nhắc giảm giá hoặc đưa lên đầu trang chủ.",
-      action: { label: "Xem máy", href: "/admin/kho?tab=listed" },
+      desc: "Tính từ ngày vào kho, kể cả máy chưa lên kệ. Cân nhắc giảm giá hoặc đưa lên đầu trang chủ.",
+      // Chủ: trang Báo cáo có đúng danh sách máy tồn lâu; nhân viên không xem được Báo cáo → mở kho.
+      action: { label: "Xem máy", href: can(user.role, "report.viewProfit") ? "/admin/bao-cao" : "/admin/kho?tab=listed" },
     },
     p.intake > 0 && {
       key: "intake",

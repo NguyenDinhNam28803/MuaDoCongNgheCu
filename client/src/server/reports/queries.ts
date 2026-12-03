@@ -11,11 +11,11 @@ import type { Db } from "../db";
 import { assertCan } from "../auth/permissions";
 import type { SessionUser } from "../auth/session";
 import { variantLabel } from "../catalog/products";
+import { IN_STOCK_STATUSES } from "../inventory/queries";
 import { inventoryAgeDays } from "./profit";
 
 const TZ = "Asia/Ho_Chi_Minh";
 const DAY_MS = 86_400_000;
-const IN_STOCK: DeviceStatus[] = ["INTAKE", "INSPECTING", "REFURBISHING", "LISTED", "RESERVED", "RETURNED"];
 
 /** "YYYY-MM" của một thời điểm theo giờ VN. */
 export function vnMonth(d: Date): string {
@@ -185,7 +185,7 @@ export type StockSummary = {
 export async function stockSummary(db: Db, viewer: SessionUser, staleDays: number, now: Date = new Date()): Promise<StockSummary> {
   assertCan(viewer.role, "report.viewProfit");
   const devices = await db.device.findMany({
-    where: { status: { in: IN_STOCK } },
+    where: { status: { in: IN_STOCK_STATUSES } },
     select: {
       id: true,
       imei: true,
