@@ -43,10 +43,53 @@ pnpm db:up                  # Postgres localhost:5434 + SeaweedFS (S3) localhost
 pnpm storage:init           # tạo 2 bucket ảnh + CORS — chạy một lần
 pnpm db:migrate             # áp migration
 pnpm db:seed                # 9 model mẫu + tài khoản chủ shop dev
+pnpm db:seed:demo           # (nên chạy) dữ liệu mẫu: máy ở mọi trạng thái, đơn hàng, báo cáo 3 tháng
 pnpm dev                    # http://localhost:3000 (website) và /admin
 ```
 
-**Tài khoản dev** (chỉ dùng ở máy dev): `0900000000` / `doimatkhau`. Seed **từ chối chạy** ở production nếu không đặt `SEED_OWNER_PHONE` và `SEED_OWNER_PASSWORD` (xem mục 10.3).
+**Tài khoản dev** (chỉ dùng ở máy dev, mật khẩu đều là `doimatkhau`): chủ shop `0900000000`; nhân viên `0911111111`
+(do `db:seed:demo` tạo). Seed **từ chối chạy** ở production nếu không đặt `SEED_OWNER_PHONE` và `SEED_OWNER_PASSWORD`
+(xem mục 10.3).
+
+### Dữ liệu mẫu (`pnpm db:seed:demo`)
+
+Có dữ liệu mẫu thì người mới mở web lên là thấy ngay một cửa hàng "đang chạy": máy trên website có ảnh, hàng chờ
+kiểm định của nhân viên, đơn online cần xử lý, trang Báo cáo có số nhiều tháng. Script `client/prisma/seed-demo.ts`
+tạo ~15 máy với lịch sử trải khoảng 2,5 tháng:
+
+| Trạng thái | Ví dụ trong dữ liệu mẫu |
+| --- | --- |
+| Đã bán | iPhone 13 bán tại quầy kèm kính cường lực; iPhone 14, iPhone 15 Pro (lô buôn) |
+| Đang bán | Galaxy S24, MacBook Air M2 thu từ khách, iPhone 16 mới từ nhà phân phối |
+| Đang giữ | iPhone 13 đã tân trang (thay pin) có đơn online **chờ xác nhận**; iPhone 15 Pro có đơn **đã chuyển khoản** |
+| Trả máy | MacBook Air M3 bán rồi khách trả trong 7 ngày → phải kiểm định lại |
+| Loại bỏ | iPhone 14 còn khóa iCloud |
+| Chờ kiểm định | 2 máy vừa thu 2 ngày trước |
+
+Cách hoạt động và vì sao:
+
+- **Đi qua đúng service nghiệp vụ** (`intakeDevices`, `submitInspection`, `counterSale`, `createOnlineOrder`…), không
+  ghi thẳng vào bảng. Chậm hơn ghi SQL trực tiếp (vài giây) nhưng dữ liệu mẫu luôn thỏa mọi ràng buộc thật (máy
+  trạng thái, cổng kiểm định, vòng đời, bảo hành, trigger chỉ ghi thêm) — và khi luật nghiệp vụ đổi, seed hỏng ngay
+  thay vì âm thầm tạo dữ liệu sai.
+- **Thời gian lùi về quá khứ** bằng tham số `now` của service (mọi service nhận `now` và dùng nó cho mọi `createdAt`).
+- **Ảnh là hình vẽ** sinh bằng `sharp`, ghi rõ "ANH MAU" / "KHONG PHAI GIAY TO THAT", tải lên kho qua presigned URL như
+  trình duyệt (kèm bản thu nhỏ). Vì vậy **cần kho ảnh chạy** (`pnpm db:up && pnpm storage:init`); script kiểm tra kho
+  trước khi ghi gì vào DB.
+- **Chạy một lần**: đánh dấu bằng `ShopSetting` `demo.seededAt`; chạy lại chỉ in thông báo. Không làm idempotent
+  từng bản ghi vì đơn hàng/nhật ký là dữ liệu chỉ ghi thêm — "chạy lại cho khớp" không có nghĩa.
+- **Làm lại từ đầu**: `pnpm exec prisma migrate reset` (**xóa sạch DB dev**, rồi tự chạy `db:seed`), sau đó
+  `pnpm db:seed:demo`. Không bao giờ chạy trên production — script từ chối khi `NODE_ENV=production`.
+
+### Lệnh hằng ngày
+
+| Việc | Lệnh |
+| --- | --- |
+| Lấy code mới | `git pull` → `pnpm install` → `pnpm db:migrate` (áp migration mới) → `pnpm db:generate` nếu schema đổi |
+| Bật / tắt Postgres + kho ảnh | `pnpm db:up` / `pnpm db:down` (giữ dữ liệu). `docker compose -f ../docker-compose.yml down -v` **xóa luôn dữ liệu** |
+| Chỉ áp migration có sẵn (như production) | `pnpm db:deploy` — không tạo migration mới, không hỏi reset |
+| Làm DB dev sạch lại | `pnpm exec prisma migrate reset` → `pnpm db:seed:demo` |
+| Trước khi push | `pnpm typecheck && pnpm lint && pnpm test && pnpm test:db` |
 
 **Không có Docker?** Dùng PostgreSQL cài sẵn trên máy (đã thử với Postgres 16):
 
