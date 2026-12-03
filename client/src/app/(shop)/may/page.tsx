@@ -1,13 +1,23 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Suspense } from "react";
+import { Suspense, type ReactNode } from "react";
+import { SlidersHorizontal, X } from "lucide-react";
 import { DeviceGrid } from "@/components/shop/device-card";
-import type { Condition, Grade, ProductCategory } from "@/generated/prisma/enums";
-import { parseVndInput } from "@/lib/money";
-import { deviceList, type DeviceListParams } from "@/lib/shop-data";
+import { SortSelect } from "@/components/shop/sort-select";
+import { categoryCounts, deviceList } from "@/lib/shop-data";
+import {
+  CATEGORIES,
+  CONDITION_FILTER_LABEL,
+  SORTS,
+  activeFilters,
+  clearFiltersHref,
+  filterHref,
+  listParams,
+  parseFilters,
+  type ShopFilters,
+} from "@/lib/shop-filters";
 import { CATEGORY_LABEL } from "@/server/catalog/schemas";
 import { SHOP_PAGE_SIZE } from "@/server/shop/queries";
-import { parsePageParam } from "@/lib/page-param";
 
 export const metadata: Metadata = {
   title: "Tất cả máy đang bán",
@@ -16,65 +26,158 @@ export const metadata: Metadata = {
   alternates: { canonical: "/may" },
 };
 
-const CATEGORIES = ["PHONE", "LAPTOP", "TABLET", "WATCH", "OTHER"] as const;
-const SORTS = { newest: "Mới lên kệ", "price-asc": "Giá thấp → cao", "price-desc": "Giá cao → thấp" } as const;
+const FORM_ID = "bo-loc-form";
 
-type SP = Record<string, string | string[] | undefined>;
-const one = (v: string | string[] | undefined) => (typeof v === "string" ? v.trim() : undefined);
-const pick = <T extends string>(v: string | undefined, allowed: readonly T[]): T | undefined =>
-  allowed.includes(v as T) ? (v as T) : undefined;
+/** Khoảng giá chọn nhanh: giống "Mua theo tầm giá" ở trang chủ. */
+const PRICE_PRESETS = [
+  { label: "Dưới 5 triệu", min: undefined, max: "5tr" },
+  { label: "5 – 10 triệu", min: "5tr", max: "10tr" },
+  { label: "10 – 20 triệu", min: "10tr", max: "20tr" },
+  { label: "Trên 20 triệu", min: "20tr", max: undefined },
+] as const;
 
-/** Đọc bộ lọc từ URL; giá trị sai bị bỏ qua (không lỗi). */
-function parseFilters(sp: SP): DeviceListParams & { minRaw: string; maxRaw: string } {
-  const minRaw = one(sp.min) ?? "";
-  const maxRaw = one(sp.max) ?? "";
-  const min = minRaw ? parseVndInput(minRaw) : null;
-  const max = maxRaw ? parseVndInput(maxRaw) : null;
-  return {
-    q: one(sp.q) || undefined,
-    category: pick<ProductCategory>(one(sp.category), CATEGORIES),
-    condition: pick<Condition>(one(sp.condition), ["NEW", "USED"]),
-    grade: pick<Grade>(one(sp.grade), ["A", "B", "C"]),
-    minPrice: min !== null ? min.toString() : undefined,
-    maxPrice: max !== null ? max.toString() : undefined,
-    sort: pick(one(sp.sort), ["newest", "price-asc", "price-desc"] as const),
-    page: parsePageParam(one(sp.page)),
-    minRaw,
-    maxRaw,
-  };
+const legend = "float-left mb-2 w-full text-xs font-bold tracking-wide text-muted-foreground uppercase";
+const fieldset = "min-w-0 border-t py-4 first:border-t-0 first:pt-1";
+
+function RadioRow({ name, value, checked, children, count }: { name: string; value: string; checked: boolean; children: ReactNode; count?: number }) {
+  return (
+    <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-3 text-[15px] has-checked:bg-brand-soft has-checked:font-bold has-checked:text-brand-ink hover:bg-muted">
+      <input type="radio" name={name} value={value} defaultChecked={checked} className="size-[18px] shrink-0 accent-brand" />
+      <span>{children}</span>
+      {count !== undefined && <span className="ml-auto font-mono text-xs text-muted-foreground">{count}</span>}
+    </label>
+  );
 }
 
-const control = "h-11 w-full rounded-xl border-[1.5px] border-input bg-card px-3 text-sm sm:w-auto";
-const field = "flex min-w-0 flex-col gap-1 text-xs font-semibold text-muted-foreground";
+function FilterPanel({ f, counts }: { f: ShopFilters; counts: Awaited<ReturnType<typeof categoryCounts>> }) {
+  return (
+    // Điện thoại: ẩn, chỉ hiện khi URL có #bo-loc (nút "Lọc") → chạy cả khi không có JavaScript.
+    <aside
+      id="bo-loc"
+      aria-label="Lọc máy"
+      className="max-lg:hidden max-lg:target:fixed max-lg:target:inset-0 max-lg:target:z-50 max-lg:target:block lg:sticky lg:top-4 lg:self-start"
+    >
+      <a href="#" tabIndex={-1} aria-hidden className="absolute inset-0 bg-ink/55 lg:hidden" />
+      <form
+        id={FORM_ID}
+        method="get"
+        action="/may"
+        className="flex flex-col bg-card max-lg:absolute max-lg:inset-x-0 max-lg:bottom-0 max-lg:max-h-[90dvh] max-lg:rounded-t-3xl max-lg:shadow-2xl lg:rounded-2xl lg:border"
+      >
+        <div className="flex items-center justify-between gap-2 px-5 pt-4 pb-2 lg:px-4">
+          <h2 className="flex items-center gap-2 text-lg font-extrabold">
+            <SlidersHorizontal className="size-[18px]" aria-hidden />
+            Lọc máy
+          </h2>
+          <a href="#" aria-label="Đóng bộ lọc" className="inline-flex size-11 items-center justify-center rounded-xl hover:bg-muted lg:hidden">
+            <X className="size-5" aria-hidden />
+          </a>
+        </div>
 
-async function Results({ searchParams }: { searchParams: Promise<SP> }) {
+        <div className="overflow-y-auto px-5 lg:px-4">
+          {f.q && <input type="hidden" name="q" value={f.q} />}
+          <fieldset className={fieldset}>
+            <legend className={legend}>Loại máy</legend>
+            <div className="clear-both flex flex-col gap-0.5">
+              <RadioRow name="category" value="" checked={!f.category} count={counts.ALL}>
+                Tất cả
+              </RadioRow>
+              {CATEGORIES.map((c) => (
+                <RadioRow key={c} name="category" value={c} checked={f.category === c} count={counts[c]}>
+                  {CATEGORY_LABEL[c]}
+                </RadioRow>
+              ))}
+            </div>
+          </fieldset>
+
+          <fieldset className={fieldset}>
+            <legend className={legend}>Tình trạng</legend>
+            <div className="clear-both flex flex-col gap-0.5">
+              <RadioRow name="condition" value="" checked={!f.condition}>
+                Mới &amp; đã dùng
+              </RadioRow>
+              {(["USED", "NEW"] as const).map((c) => (
+                <RadioRow key={c} name="condition" value={c} checked={f.condition === c}>
+                  {CONDITION_FILTER_LABEL[c]}
+                </RadioRow>
+              ))}
+            </div>
+          </fieldset>
+
+          <fieldset className={fieldset}>
+            <legend className={legend}>Hạng máy cũ</legend>
+            <div className="clear-both grid grid-cols-4 gap-1.5">
+              {(["", "A", "B", "C"] as const).map((g) => (
+                <label
+                  key={g || "all"}
+                  className="flex min-h-11 cursor-pointer items-center justify-center rounded-full border-[1.5px] bg-card text-sm font-semibold has-checked:border-ink has-checked:bg-ink has-checked:text-white has-focus-visible:ring-2 has-focus-visible:ring-ring hover:border-ink"
+                >
+                  <input type="radio" name="grade" value={g} defaultChecked={(f.grade ?? "") === g} className="sr-only" />
+                  {g ? (<><span className="lg:sr-only">Hạng&nbsp;</span>{g}</>) : "Mọi"}
+                </label>
+              ))}
+            </div>
+            <Link href="/chinh-sach#hang-may" className="mt-2 inline-flex min-h-8 items-center text-[13px] font-semibold text-brand hover:underline">
+              Hạng A, B, C khác nhau thế nào?
+            </Link>
+          </fieldset>
+
+          <fieldset className={fieldset}>
+            <legend className={legend}>Khoảng giá</legend>
+            <div className="clear-both grid grid-cols-2 gap-2">
+              <label className="flex flex-col gap-1 text-xs font-semibold text-muted-foreground">
+                Giá từ
+                <input name="min" defaultValue={f.minRaw} placeholder="vd 5tr" className="h-11 w-full rounded-xl border-[1.5px] border-input bg-card px-3 font-mono text-sm text-foreground" />
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-semibold text-muted-foreground">
+                Giá đến
+                <input name="max" defaultValue={f.maxRaw} placeholder="vd 15tr" className="h-11 w-full rounded-xl border-[1.5px] border-input bg-card px-3 font-mono text-sm text-foreground" />
+              </label>
+            </div>
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              {PRICE_PRESETS.map((p) => {
+                const active = (f.minPrice ? f.minRaw : "") === (p.min ?? "") && (f.maxPrice ? f.maxRaw : "") === (p.max ?? "");
+                return (
+                  <Link
+                    key={p.label}
+                    href={filterHref(f, { min: p.min, max: p.max })}
+                    aria-current={active ? "true" : undefined}
+                    className={`inline-flex min-h-9 items-center rounded-full border-[1.5px] px-3 text-[13px] font-semibold ${
+                      active ? "border-ink bg-ink text-white" : "bg-card hover:border-ink"
+                    }`}
+                  >
+                    {p.label}
+                  </Link>
+                );
+              })}
+            </div>
+          </fieldset>
+        </div>
+
+        <div className="flex gap-2 border-t px-5 py-3 max-lg:pb-5 lg:border-t-0 lg:px-4 lg:pt-1 lg:pb-4">
+          <Link href={clearFiltersHref(f)} className="inline-flex h-11 flex-1 items-center justify-center rounded-xl border-[1.5px] bg-card text-sm font-bold hover:border-ink lg:hidden">
+            Xóa lọc
+          </Link>
+          <button type="submit" className="h-11 flex-[2] rounded-xl bg-brand text-sm font-bold text-white hover:bg-brand-ink lg:flex-1">
+            Áp dụng
+          </button>
+        </div>
+      </form>
+    </aside>
+  );
+}
+
+async function Results({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const f = parseFilters(await searchParams);
-  const { minRaw, maxRaw, ...params } = f;
-  const { items, total } = await deviceList(params);
+  const [{ items, total }, counts] = await Promise.all([deviceList(listParams(f)), categoryCounts()]);
   const pages = Math.max(1, Math.ceil(total / SHOP_PAGE_SIZE));
-
-  const href = (patch: Record<string, string | number | undefined>) => {
-    const base: Record<string, string | number | undefined> = {
-      q: f.q,
-      category: f.category,
-      condition: f.condition,
-      grade: f.grade,
-      min: minRaw || undefined,
-      max: maxRaw || undefined,
-      sort: f.sort,
-      page: undefined,
-      ...patch,
-    };
-    const qs = new URLSearchParams();
-    for (const [k, v] of Object.entries(base)) if (v !== undefined && v !== "") qs.set(k, String(v));
-    const s = qs.toString();
-    return s ? `/may?${s}` : "/may";
-  };
-  const hasFilters = !!(f.condition || f.grade || minRaw || maxRaw);
+  const chips = activeFilters(f);
+  const filterCount = chips.filter((c) => c.key !== "q").length;
 
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-1">
+        <p className="font-mono text-xs font-semibold tracking-widest text-brand uppercase">Máy đang bán</p>
         <h1 className="text-3xl font-extrabold tracking-tight">
           {f.q ? `Kết quả cho “${f.q}”` : f.category ? CATEGORY_LABEL[f.category] : "Tất cả máy đang bán"}
         </h1>
@@ -83,111 +186,84 @@ async function Results({ searchParams }: { searchParams: Promise<SP> }) {
         </p>
       </div>
 
-      <nav aria-label="Loại máy" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
-        {[undefined, ...CATEGORIES].map((c) => {
-          const active = f.category === c;
-          return (
-            <Link
-              key={c ?? "all"}
-              href={href({ category: c })}
-              aria-current={active ? "page" : undefined}
-              className={`flex h-10 shrink-0 items-center rounded-full border-[1.5px] px-4 text-sm font-semibold ${
-                active ? "border-ink bg-ink text-white" : "bg-card hover:border-ink"
-              }`}
+      <div className="grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)] lg:items-start">
+        <FilterPanel f={f} counts={counts} />
+
+        <section aria-label="Kết quả" className="flex min-w-0 flex-col gap-4">
+          <div className="sticky top-0 z-10 -mx-4 flex gap-2 bg-background px-4 py-2 lg:static lg:mx-0 lg:justify-end lg:p-0">
+            <a
+              href="#bo-loc"
+              className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-ink px-4 text-sm font-bold text-white lg:hidden"
             >
-              {c ? CATEGORY_LABEL[c] : "Tất cả"}
-            </Link>
-          );
-        })}
-      </nav>
+              <SlidersHorizontal className="size-[18px]" aria-hidden />
+              Lọc
+              {filterCount > 0 && <span className="rounded-full bg-brand px-1.5 font-mono text-xs">{filterCount}</span>}
+            </a>
+            <div className="flex-1 lg:flex-none">
+              <SortSelect form={FORM_ID} value={f.sort ?? "newest"} options={SORTS} />
+            </div>
+          </div>
 
-      {/* Điện thoại: lưới 2 cột cho gọn; màn rộng: một hàng tự xuống dòng */}
-      <form method="get" className="grid grid-cols-2 gap-2.5 rounded-2xl border bg-card p-3.5 sm:flex sm:flex-wrap sm:items-end">
-        {f.q && <input type="hidden" name="q" value={f.q} />}
-        {f.category && <input type="hidden" name="category" value={f.category} />}
-        <label className={field}>
-          Tình trạng
-          <select name="condition" defaultValue={f.condition ?? ""} className={`${control} text-foreground`}>
-            <option value="">Mới & đã dùng</option>
-            <option value="NEW">Mới</option>
-            <option value="USED">Đã dùng</option>
-          </select>
-        </label>
-        <label className={field}>
-          Hạng
-          <select name="grade" defaultValue={f.grade ?? ""} className={`${control} text-foreground`}>
-            <option value="">Mọi hạng</option>
-            <option value="A">Hạng A</option>
-            <option value="B">Hạng B</option>
-            <option value="C">Hạng C</option>
-          </select>
-        </label>
-        <label className={field}>
-          Giá từ
-          <input name="min" defaultValue={minRaw} placeholder="vd 5tr" className={`${control} text-foreground sm:w-28`} />
-        </label>
-        <label className={field}>
-          Giá đến
-          <input name="max" defaultValue={maxRaw} placeholder="vd 15tr" className={`${control} text-foreground sm:w-28`} />
-        </label>
-        <label className={`${field} col-span-2`}>
-          Sắp xếp
-          <select name="sort" defaultValue={f.sort ?? "newest"} className={`${control} text-foreground`}>
-            {Object.entries(SORTS).map(([v, label]) => (
-              <option key={v} value={v}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button type="submit" className={`h-11 rounded-xl bg-ink px-5 text-sm font-bold text-white ${hasFilters ? "" : "col-span-2"}`}>
-          Lọc
-        </button>
-        {hasFilters && (
-          <Link
-            href={href({ condition: undefined, grade: undefined, min: undefined, max: undefined })}
-            className="flex h-11 items-center justify-center px-1 text-sm font-semibold underline underline-offset-4 sm:justify-start"
-          >
-            Xóa bộ lọc
-          </Link>
-        )}
-      </form>
-
-      {items.length === 0 ? (
-        <div className="rounded-2xl border bg-card p-6 text-center">
-          <p className="font-semibold">Chưa có máy phù hợp.</p>
-          <p className="text-sm text-muted-foreground">Thử bỏ bớt bộ lọc, hoặc gọi cho cửa hàng để được tìm giúp.</p>
-        </div>
-      ) : (
-        <DeviceGrid items={items} />
-      )}
-
-      {pages > 1 && (
-        <nav aria-label="Phân trang" className="flex flex-wrap items-center justify-center gap-2">
-          {f.page! > 1 && (
-            <Link href={href({ page: f.page! - 1 })} className="flex h-11 items-center rounded-xl border-[1.5px] bg-card px-4 text-sm font-semibold">
-              ← Trước
-            </Link>
+          {chips.length > 0 && (
+            <div aria-label="Bộ lọc đang bật" role="group" className="-mx-4 flex gap-2 overflow-x-auto px-4 lg:mx-0 lg:flex-wrap lg:px-0">
+              {chips.map((c) => (
+                <Link
+                  key={c.key}
+                  href={c.href}
+                  aria-label={`Bỏ lọc ${c.label}`}
+                  className="group inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full bg-brand-soft py-0.5 pr-1 pl-3 text-[13px] font-bold whitespace-nowrap text-brand-ink"
+                >
+                  {c.label}
+                  <span className="inline-flex size-7 items-center justify-center rounded-full group-hover:bg-brand group-hover:text-white">
+                    <X className="size-3.5" aria-hidden />
+                  </span>
+                </Link>
+              ))}
+              {filterCount > 0 && (
+                <Link href={clearFiltersHref(f)} className="inline-flex min-h-9 shrink-0 items-center px-1.5 text-[13px] font-bold text-brand hover:underline">
+                  Xóa tất cả
+                </Link>
+              )}
+            </div>
           )}
-          {Array.from({ length: pages }, (_, i) => i + 1)
-            .filter((p) => Math.abs(p - f.page!) <= 2 || p === 1 || p === pages)
-            .map((p) => (
-              <Link
-                key={p}
-                href={href({ page: p })}
-                aria-current={p === f.page ? "page" : undefined}
-                className={`flex size-11 items-center justify-center rounded-xl text-sm font-bold ${p === f.page ? "bg-ink text-white" : "border-[1.5px] bg-card"}`}
-              >
-                {p}
-              </Link>
-            ))}
-          {f.page! < pages && (
-            <Link href={href({ page: f.page! + 1 })} className="flex h-11 items-center rounded-xl border-[1.5px] bg-card px-4 text-sm font-semibold">
-              Sau →
-            </Link>
+
+          {items.length === 0 ? (
+            <div className="rounded-2xl border bg-card p-6 text-center">
+              <p className="font-semibold">Chưa có máy phù hợp.</p>
+              <p className="text-sm text-muted-foreground">Thử bỏ bớt bộ lọc, hoặc gọi cho cửa hàng để được tìm giúp.</p>
+            </div>
+          ) : (
+            <DeviceGrid items={items} className="lg:grid-cols-3" />
           )}
-        </nav>
-      )}
+
+          {pages > 1 && (
+            <nav aria-label="Phân trang" className="flex flex-wrap items-center justify-center gap-2">
+              {f.page! > 1 && (
+                <Link href={filterHref(f, { page: f.page! - 1 })} className="flex h-11 items-center rounded-xl border-[1.5px] bg-card px-4 text-sm font-semibold">
+                  ← Trước
+                </Link>
+              )}
+              {Array.from({ length: pages }, (_, i) => i + 1)
+                .filter((p) => Math.abs(p - f.page!) <= 2 || p === 1 || p === pages)
+                .map((p) => (
+                  <Link
+                    key={p}
+                    href={filterHref(f, { page: p })}
+                    aria-current={p === f.page ? "page" : undefined}
+                    className={`flex size-11 items-center justify-center rounded-xl font-mono text-sm font-bold ${p === f.page ? "bg-ink text-white" : "border-[1.5px] bg-card"}`}
+                  >
+                    {p}
+                  </Link>
+                ))}
+              {f.page! < pages && (
+                <Link href={filterHref(f, { page: f.page! + 1 })} className="flex h-11 items-center rounded-xl border-[1.5px] bg-card px-4 text-sm font-semibold">
+                  Sau →
+                </Link>
+              )}
+            </nav>
+          )}
+        </section>
+      </div>
     </div>
   );
 }

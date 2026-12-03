@@ -84,6 +84,64 @@ test("lọc laptop và tìm 'dien thoai' không dấu", async ({ page }) => {
   await expect(page.getByText("1 máy", { exact: true })).toBeVisible();
 });
 
+test("chip bộ lọc đang bật: bấm ✕ bỏ đúng bộ lọc đó", async ({ page }) => {
+  await page.goto("/may?category=PHONE&grade=B");
+  await expect(page.getByRole("link", { name: /iPhone 13/ })).toBeVisible();
+  await page.getByRole("link", { name: "Bỏ lọc Hạng B" }).click();
+  await expect(page).toHaveURL(/\/may\?category=PHONE$/);
+  await expect(page.getByRole("link", { name: "Bỏ lọc Hạng B" })).toHaveCount(0);
+});
+
+test("điện thoại: nút Lọc mở ngăn lọc, áp dụng thì lọc và đóng ngăn", async ({ page }) => {
+  await page.goto("/may");
+  const sheet = page.getByRole("complementary", { name: "Lọc máy" });
+  await expect(sheet).toBeHidden();
+  await page.getByRole("link", { name: /^Lọc/ }).click();
+  await expect(sheet).toBeVisible();
+  await sheet.getByText("Laptop", { exact: true }).click();
+  await sheet.getByRole("button", { name: "Áp dụng" }).click();
+  await expect(page).toHaveURL(/category=LAPTOP/);
+  await expect(page.getByRole("link", { name: /MacBook Air M2/ })).toBeVisible();
+  await expect(sheet).toBeHidden();
+});
+
+test("phụ kiện: chip nhóm lọc theo tên, có nút hỏi Zalo", async ({ page }) => {
+  for (const [name, qty] of [
+    ["Củ sạc 20W", 12],
+    ["Kính cường lực iPhone 14", 2],
+  ] as const) {
+    await testDb.product.create({
+      data: {
+        slug: name.toLowerCase().replace(/\s+/g, "-"),
+        name,
+        brand: "OEM",
+        category: "ACCESSORY",
+        variants: { create: { sku: name, isSerialized: false, newPrice: 150_000n, stockQty: qty } },
+      },
+    });
+  }
+  await clearShopCache(page);
+
+  await page.goto("/phu-kien");
+  await expect(page.getByRole("heading", { name: "Phụ kiện cho máy của bạn" })).toBeVisible();
+  await expect(page.getByText("Chỉ còn 2")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Hỏi qua Zalo về Củ sạc 20W" })).toBeVisible();
+
+  await page.getByRole("navigation", { name: "Nhóm phụ kiện" }).getByRole("link", { name: /Ốp & cường lực/ }).click();
+  await expect(page).toHaveURL(/\/phu-kien\?nhom=protect$/);
+  await expect(page.getByText("Kính cường lực iPhone 14")).toBeVisible();
+  await expect(page.getByText("Củ sạc 20W")).toHaveCount(0);
+});
+
+test("chính sách: 3 thẻ hạng máy, ô tóm tắt bảo hành và đổi trả", async ({ page }) => {
+  await page.goto("/chinh-sach#hang-may");
+  const grades = page.locator("#hang-may");
+  for (const g of ["A", "B", "C"]) await expect(grades.getByRole("heading", { name: `Hạng ${g}` })).toBeVisible();
+  await expect(page.locator("#bao-hanh")).toContainText("30 ngày");
+  await expect(page.locator("#doi-tra")).toContainText("7 ngày");
+  await expect(page.getByRole("navigation", { name: "Mục lục" }).first()).toBeVisible();
+});
+
 test("trang máy hiện hộ chiếu, không lộ giá vốn hay IMEI", async ({ page }) => {
   await page.goto("/may");
   await page.getByRole("link", { name: /iPhone 13/ }).click();
