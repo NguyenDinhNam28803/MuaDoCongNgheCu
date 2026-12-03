@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useId, useState } from "react";
+import { Loader2 } from "lucide-react";
 import { Choice } from "@/components/choice";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -80,8 +81,14 @@ export function OrderForm({ deviceId, holdMinutes, bankEnabled }: { deviceId: st
           {state.error}
         </p>
       )}
-      <Button type="submit" disabled={pending} className="h-13 rounded-xl text-base">
-        {pending ? "Đang gửi…" : "Giữ máy cho tôi"}
+      <Button type="submit" disabled={pending} className="h-13 gap-2 rounded-xl text-base">
+        {pending ? (
+          <>
+            <Loader2 className="size-5 animate-spin" aria-hidden /> Đang gửi…
+          </>
+        ) : (
+          "Giữ máy cho tôi"
+        )}
       </Button>
       <p className="text-[13px] text-muted-foreground">
         Máy được giữ riêng cho bạn trong {holdText}. Cửa hàng sẽ gọi xác nhận; chưa cần trả tiền trước.

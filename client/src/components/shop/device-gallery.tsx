@@ -5,9 +5,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { DevicePhotoTransition } from "@/components/shop/device-card";
 import { FULL_WIDTH, THUMB_WIDTH } from "@/lib/photo-sizes";
 
-type Props = { photos: string[]; thumbs: (string | null)[]; name: string };
+type Props = { id: string; photos: string[]; thumbs: (string | null)[]; name: string };
 
 function srcProps(full: string, thumb: string | null, sizes: string) {
   return thumb ? { src: thumb, srcSet: `${thumb} ${THUMB_WIDTH}w, ${full} ${FULL_WIDTH}w`, sizes } : { src: full };
@@ -23,7 +24,7 @@ function scrollToIndex(strip: HTMLElement | null, i: number, smooth = true) {
   strip?.scrollTo({ left: i * strip.clientWidth, behavior: smooth ? "smooth" : "instant" });
 }
 
-export function DeviceGallery({ photos, thumbs, name }: Props) {
+export function DeviceGallery({ id, photos, thumbs, name }: Props) {
   const strip = useRef<HTMLDivElement>(null);
   const zoomStrip = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
@@ -51,6 +52,17 @@ export function DeviceGallery({ photos, thumbs, name }: Props) {
     if (!open) scrollToIndex(strip.current, zoomIndex, false);
   }, [open, zoomIndex]);
 
+  const photoImg = (src: string, i: number) => (
+    // eslint-disable-next-line @next/next/no-img-element -- ảnh thật từ kho R2/S3
+    <img
+      {...srcProps(src, thumbs[i], "(min-width: 1024px) 50vw, 100vw")}
+      alt={`Ảnh thật ${i + 1} của ${name}`}
+      loading={i === 0 ? "eager" : "lazy"}
+      fetchPriority={i === 0 ? "high" : undefined}
+      className="aspect-square w-full cursor-zoom-in rounded-3xl border object-cover"
+    />
+  );
+
   const go = (delta: number) => {
     const next = Math.min(total - 1, Math.max(0, zoomIndex + delta));
     scrollToIndex(zoomStrip.current, next);
@@ -76,14 +88,12 @@ export function DeviceGallery({ photos, thumbs, name }: Props) {
             aria-label={`Phóng to ảnh ${i + 1}`}
             className="w-full shrink-0 snap-center px-4 lg:px-0"
           >
-            {/* eslint-disable-next-line @next/next/no-img-element -- ảnh thật từ kho R2/S3 */}
-            <img
-              {...srcProps(src, thumbs[i], "(min-width: 1024px) 50vw, 100vw")}
-              alt={`Ảnh thật ${i + 1} của ${name}`}
-              loading={i === 0 ? "eager" : "lazy"}
-              fetchPriority={i === 0 ? "high" : undefined}
-              className="aspect-square w-full cursor-zoom-in rounded-3xl border object-cover"
-            />
+            {i === 0 ? (
+              // Ảnh đầu cùng tên chuyển cảnh với ảnh bìa ở thẻ máy → bấm thẻ, ảnh "bay" sang đây.
+              <DevicePhotoTransition id={id}>{photoImg(src, i)}</DevicePhotoTransition>
+            ) : (
+              photoImg(src, i)
+            )}
           </a>
         ))}
       </div>

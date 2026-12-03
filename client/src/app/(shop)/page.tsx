@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import type { CSSProperties } from "react";
 import { ArrowRight, Check, Clock, Headphones, Laptop, MapPin, Navigation, Search, Smartphone, Tablet, Watch } from "lucide-react";
-import { conditionBadges, coverImgProps, deviceHref, PhotoPlaceholder } from "@/components/shop/device-card";
+import { conditionBadges, coverImgProps, DevicePhotoTransition, deviceHref, PhotoPlaceholder } from "@/components/shop/device-card";
 import { DeviceStory } from "@/components/shop/device-story";
 import { Hero3D } from "@/components/shop/hero-3d";
 import { TradeInEstimator } from "@/components/shop/trade-in-estimator";
@@ -35,21 +36,27 @@ const CATEGORIES = [
   { href: "/phu-kien", label: "Phụ kiện", icon: Headphones },
 ];
 
-function BentoCard({ d, big }: { d: PublicDeviceCard; big?: boolean }) {
+/** Thứ tự phần tử trong lưới → so le hiệu ứng xuất hiện (.reveal). */
+const stagger = (i: number) => ({ "--i": i }) as CSSProperties;
+
+function BentoCard({ d, big, i }: { d: PublicDeviceCard; big?: boolean; i: number }) {
   const badge = conditionBadges(d)[0];
   return (
     <Link
       href={deviceHref(d)}
-      className={`group relative flex flex-col justify-end overflow-hidden rounded-3xl border bg-muted ${big ? "col-span-2 p-4 sm:row-span-2 sm:p-5" : "p-2.5"}`}
+      style={stagger(i)}
+      className={`reveal group relative flex flex-col justify-end overflow-hidden rounded-3xl border bg-muted transition-transform duration-(--dur-fast) active:scale-[.98] ${big ? "col-span-2 p-4 sm:row-span-2 sm:p-5" : "p-2.5"}`}
     >
       {d.coverPhotoUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element -- ảnh thật từ kho R2/S3
-        <img
+        <DevicePhotoTransition id={d.id}>
+          {/* eslint-disable-next-line @next/next/no-img-element -- ảnh thật từ kho R2/S3 */}
+          <img
           {...coverImgProps(d, big ? "(min-width: 640px) 50vw, 100vw" : "(min-width: 640px) 25vw, 50vw")}
           alt=""
           loading="lazy"
           className="absolute inset-0 size-full object-cover transition duration-500 group-hover:scale-105"
-        />
+          />
+        </DevicePhotoTransition>
       ) : (
         <PhotoPlaceholder className="absolute inset-0" />
       )}
@@ -134,11 +141,12 @@ export default async function HomePage() {
       </section>
 
       <section aria-label="Danh mục" className="grid grid-cols-3 gap-2.5 sm:grid-cols-5 sm:gap-3">
-        {CATEGORIES.map(({ href, label, icon: Icon }) => (
+        {CATEGORIES.map(({ href, label, icon: Icon }, i) => (
           <Link
             key={href}
             href={href}
-            className="group flex flex-col items-center gap-2 rounded-2xl border bg-card px-2 py-4 text-center text-sm font-semibold transition hover:-translate-y-0.5 hover:border-ink"
+            style={stagger(i)}
+            className="reveal group flex flex-col items-center gap-2 rounded-2xl border bg-card px-2 py-4 text-center text-sm font-semibold transition hover:-translate-y-0.5 hover:border-ink"
           >
             <span className="flex size-11 items-center justify-center rounded-xl bg-brand-soft text-brand transition group-hover:bg-brand group-hover:text-white">
               <Icon className="size-5" aria-hidden />
@@ -164,7 +172,7 @@ export default async function HomePage() {
         ) : (
           <div className="grid auto-rows-[200px] grid-cols-2 gap-3 sm:auto-rows-[220px] sm:grid-cols-4">
             {latest.map((d, i) => (
-              <BentoCard key={d.id} d={d} big={i === 0} />
+              <BentoCard key={d.id} d={d} big={i === 0} i={i} />
             ))}
           </div>
         )}
@@ -179,7 +187,8 @@ export default async function HomePage() {
             <Link
               key={b.href}
               href={b.href}
-              className={`flex min-h-32 flex-col justify-between gap-2 rounded-3xl p-5 transition hover:-translate-y-0.5 ${
+              style={stagger(i)}
+              className={`reveal flex min-h-32 flex-col justify-between gap-2 rounded-3xl p-5 transition hover:-translate-y-0.5 ${
                 i === 0 ? "bg-brand-soft text-brand-ink" : i === budgets.length - 1 ? "bg-ink text-white" : "border bg-card"
               }`}
             >
@@ -190,7 +199,7 @@ export default async function HomePage() {
         </div>
       </section>
 
-      <section aria-labelledby="story" className="flex flex-col gap-5">
+      <section aria-labelledby="story" className="reveal flex flex-col gap-5">
         <div>
           <p className="font-mono text-xs font-semibold tracking-[0.16em] text-brand">VÌ SAO MÁY CŨ Ở TECNOVA ĐÁNG TIN</p>
           <h2 id="story" className="text-2xl font-extrabold tracking-tight sm:text-3xl">
@@ -200,7 +209,7 @@ export default async function HomePage() {
         <DeviceStory />
       </section>
 
-      <section id="thu-cu" aria-labelledby="estimate" className="grid scroll-mt-32 gap-8 rounded-[2rem] bg-ink p-6 text-white sm:p-10 lg:grid-cols-2">
+      <section id="thu-cu" aria-labelledby="estimate" className="reveal grid scroll-mt-32 gap-8 rounded-[2rem] bg-ink p-6 text-white sm:p-10 lg:grid-cols-2">
         <div className="flex flex-col gap-3">
           <p className="font-mono text-xs font-semibold tracking-[0.16em] text-brand-bright">THU CŨ · ĐỔI MỚI</p>
           <h2 id="estimate" className="text-3xl font-extrabold tracking-tight">
@@ -214,7 +223,7 @@ export default async function HomePage() {
         <TradeInEstimator zalo={shop.zalo} />
       </section>
 
-      <section aria-labelledby="faq" className="flex flex-col gap-4">
+      <section aria-labelledby="faq" className="reveal flex flex-col gap-4">
         <h2 id="faq" className="text-2xl font-extrabold tracking-tight sm:text-3xl">
           Câu hỏi thường gặp
         </h2>
@@ -244,7 +253,7 @@ function VisitShop({ address, hours }: { address: string; hours: string }) {
   const embed = mapsEmbedUrl(address);
   if (!directions || !embed) return null;
   return (
-    <section aria-labelledby="visit" className="grid gap-5 rounded-[2rem] border bg-card p-5 sm:p-8 lg:grid-cols-[minmax(0,22rem)_1fr] lg:items-center">
+    <section aria-labelledby="visit" className="reveal grid gap-5 rounded-[2rem] border bg-card p-5 sm:p-8 lg:grid-cols-[minmax(0,22rem)_1fr] lg:items-center">
       <div className="flex flex-col gap-4">
         <h2 id="visit" className="text-2xl font-extrabold tracking-tight sm:text-3xl">
           Ghé cửa hàng

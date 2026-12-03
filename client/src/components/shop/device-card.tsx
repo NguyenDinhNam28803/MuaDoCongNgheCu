@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ViewTransition, type ReactNode } from "react";
 import { FULL_WIDTH, THUMB_WIDTH } from "@/lib/photo-sizes";
 import { formatVnd } from "@/lib/money";
 import type { PublicDeviceCard } from "@/server/shop/queries";
@@ -16,6 +17,19 @@ export function conditionBadges(d: Pick<PublicDeviceCard, "condition" | "grade" 
 
 export function deviceHref(d: Pick<PublicDeviceCard, "slug" | "id">): string {
   return `/may/${d.slug}-${d.id}`;
+}
+
+/**
+ * Ảnh máy dùng chung tên chuyển cảnh giữa thẻ trong lưới và ảnh đầu trang chi tiết → khi bấm thẻ, ảnh "bay" sang
+ * trang máy (View Transitions, Next 16 bật sẵn). `default="none"`: không tự crossfade ở các lần điều hướng khác;
+ * phải kèm `share="morph"` ở cả hai đầu, thiếu thì cặp ảnh không chạy hiệu ứng.
+ */
+export function DevicePhotoTransition({ id, children }: { id: string; children: ReactNode }) {
+  return (
+    <ViewTransition name={`device-photo-${id}`} share="morph" default="none">
+      {children}
+    </ViewTransition>
+  );
 }
 
 export function PhotoPlaceholder({ className = "" }: { className?: string }) {
@@ -37,17 +51,19 @@ export function DeviceCard({ d }: { d: PublicDeviceCard }) {
     <li>
       <Link
         href={deviceHref(d)}
-        className="flex h-full flex-col overflow-hidden rounded-2xl border bg-card transition hover:-translate-y-0.5 hover:shadow-md"
+        className="group flex h-full flex-col overflow-hidden rounded-2xl border bg-card transition duration-(--dur-base) ease-(--ease-out) hover:-translate-y-0.5 hover:shadow-md focus-visible:ring-3 focus-visible:ring-brand/40 focus-visible:outline-none active:scale-[.98]"
       >
-        <div className="aspect-square bg-muted">
+        <div className="aspect-square overflow-hidden bg-muted">
           {d.coverPhotoUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element -- ảnh thật từ kho R2/S3
-            <img
-              {...coverImgProps(d, "(min-width: 1024px) 25vw, (min-width: 640px) 33vw, 50vw")}
-              alt={`${d.productName} ${d.variantLabel}`}
-              loading="lazy"
-              className="size-full object-cover"
-            />
+            <DevicePhotoTransition id={d.id}>
+              {/* eslint-disable-next-line @next/next/no-img-element -- ảnh thật từ kho R2/S3 */}
+              <img
+                {...coverImgProps(d, "(min-width: 1024px) 25vw, (min-width: 640px) 33vw, 50vw")}
+                alt={`${d.productName} ${d.variantLabel}`}
+                loading="lazy"
+                className="size-full object-cover transition-transform duration-(--dur-slow) ease-(--ease-out) group-hover:scale-[1.03]"
+              />
+            </DevicePhotoTransition>
           ) : (
             <PhotoPlaceholder className="size-full" />
           )}

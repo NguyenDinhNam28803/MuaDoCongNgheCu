@@ -17,7 +17,7 @@ export function CopyLinkButton({ label, doneLabel, className }: { label: string;
   }
   return (
     <Button type="button" variant="outline" className={`h-11 gap-2 rounded-xl ${className ?? ""}`} onClick={() => void copy()}>
-      {copied ? <Check className="size-4" aria-hidden /> : <Link2 className="size-4" aria-hidden />}
+      {copied ? <Check key="done" className="size-4 animate-in fade-in zoom-in-50" aria-hidden /> : <Link2 className="size-4" aria-hidden />}
       <span aria-live="polite">{copied ? doneLabel : label}</span>
     </Button>
   );

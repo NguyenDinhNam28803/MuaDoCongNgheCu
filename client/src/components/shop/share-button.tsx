@@ -39,7 +39,7 @@ export function ShareButton({ url, title, text, className }: { url: string; titl
         <Share2 className="size-4" aria-hidden /> Chia sẻ máy này
       </Button>
       {fallback && (
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Cách chia sẻ khác">
+        <div className="flex flex-wrap gap-2 animate-in fade-in slide-in-from-top-1" role="group" aria-label="Cách chia sẻ khác">
           <a
             href={facebookShareUrl(url)}
             target="_blank"
@@ -49,7 +49,7 @@ export function ShareButton({ url, title, text, className }: { url: string; titl
             Facebook
           </a>
           <Button type="button" variant="outline" className="h-11 flex-1 gap-2 rounded-xl" onClick={() => void copy()}>
-            {copied ? <Check className="size-4" aria-hidden /> : <Copy className="size-4" aria-hidden />}
+            {copied ? <Check key="done" className="size-4 animate-in fade-in zoom-in-50" aria-hidden /> : <Copy className="size-4" aria-hidden />}
             {copied ? "Đã chép link" : "Chép link (dán vào Zalo)"}
           </Button>
         </div>
