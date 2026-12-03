@@ -103,7 +103,7 @@ export function DeviceRow({
   const shownResults = searching ? results : [];
 
   return (
-    <fieldset className="flex flex-col gap-3 rounded-2xl border bg-card px-4 pt-2 pb-4">
+    <fieldset className="grid items-start gap-3 rounded-2xl border bg-card px-4 pt-2 pb-4 md:grid-cols-2 md:gap-x-4 md:px-5 md:pb-5">
       <legend className="px-1 text-xs font-bold tracking-wide text-muted-foreground uppercase">Máy thứ {index + 1}</legend>
       <input type="hidden" name="row" value={row} />
 
@@ -178,7 +178,7 @@ export function DeviceRow({
         {variant && <p className="font-mono text-xs text-muted-foreground">Giá tham chiếu: {formatVnd(variant.referencePrice)}</p>}
       </div>
 
-      <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Tình trạng">
+      <div className="grid grid-cols-2 gap-1.5 md:self-end" role="radiogroup" aria-label="Tình trạng">
         {(["USED", "NEW"] as const).map((c) => (
           <Choice key={c} name={`condition-${row}`} value={c} checked={condition === c} onChange={() => setCondition(c)}>
             {c === "USED" ? "Đã dùng" : "Mới"}
@@ -189,7 +189,7 @@ export function DeviceRow({
       <MoneyInput name={`price-${row}`} label="Giá nhập" required />
 
       {canRemove && (
-        <Button type="button" variant="ghost" size="sm" onClick={onRemove} className="self-start">
+        <Button type="button" variant="ghost" size="sm" onClick={onRemove} className="self-start justify-self-start md:col-span-2">
           Bỏ máy này
         </Button>
       )}

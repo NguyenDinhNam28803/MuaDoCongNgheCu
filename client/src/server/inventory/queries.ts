@@ -137,11 +137,14 @@ function toListItem(row: BaseRow, showCost: boolean, now: Date): DeviceListItem 
 export async function listDevices(
   db: Db,
   viewer: SessionUser,
-  filter: { tab: InventoryTab; q?: string; page?: number },
+  /** Không có tab: tìm trên mọi trạng thái (ô tìm nhanh). */
+  filter: { tab?: InventoryTab; q?: string; page?: number },
   now: Date = new Date(),
 ): Promise<{ items: DeviceListItem[]; total: number }> {
   const showCost = can(viewer.role, "device.viewCost");
-  const where: Prisma.DeviceWhereInput = { AND: [tabWhere(filter.tab, now), await searchWhere(db, filter.q)] };
+  const where: Prisma.DeviceWhereInput = {
+    AND: [filter.tab ? tabWhere(filter.tab, now) : {}, await searchWhere(db, filter.q)],
+  };
   const page = Math.max(1, Math.floor(filter.page ?? 1));
 
   const [rows, total] = await Promise.all([
@@ -160,6 +163,49 @@ export async function listDevices(
 export async function countDevicesByTab(db: Db, now: Date = new Date()): Promise<Record<InventoryTab, number>> {
   const counts = await Promise.all(INVENTORY_TABS.map((tab) => db.device.count({ where: tabWhere(tab, now) })));
   return Object.fromEntries(INVENTORY_TABS.map((tab, i) => [tab, counts[i]])) as Record<InventoryTab, number>;
+}
+
+export type PipelineCounts = {
+  /** Mới nhập hoặc khách trả về, chưa kiểm định */
+  intake: number;
+  inspecting: number;
+  refurbishing: number;
+  listed: number;
+  reserved: number;
+  /** Đã bán (tổng) */
+  sold: number;
+};
+
+/** Số máy ở từng bước trên đường đi qua cửa hàng (trang Tổng quan). */
+export async function countPipeline(db: Db, now: Date = new Date()): Promise<PipelineCounts> {
+  const [byStatus, listed, reserved] = await Promise.all([
+    db.device.groupBy({
+      by: ["status"],
+      where: { status: { in: ["INTAKE", "RETURNED", "INSPECTING", "REFURBISHING", "SOLD"] } },
+      _count: { _all: true },
+    }),
+    db.device.count({ where: tabWhere("listed", now) }),
+    db.device.count({ where: tabWhere("reserved", now) }),
+  ]);
+  const n = (s: DeviceStatus) => byStatus.find((r) => r.status === s)?._count._all ?? 0;
+  return {
+    intake: n("INTAKE") + n("RETURNED"),
+    inspecting: n("INSPECTING"),
+    refurbishing: n("REFURBISHING"),
+    listed,
+    reserved,
+    sold: n("SOLD"),
+  };
+}
+
+/** Máy đang bán có tuổi kho vượt `staleDays` (cùng cách tính tuổi với danh sách kho). */
+export async function countStaleListed(db: Db, staleDays: number, now: Date = new Date()): Promise<number> {
+  const cut = new Date(now.getTime() - (staleDays + 1) * 86_400_000);
+  return db.device.count({
+    where: {
+      AND: [tabWhere("listed", now), { OR: [{ listedAt: { lte: cut } }, { listedAt: null, createdAt: { lte: cut } }] }],
+    },
+  });
 }
 
 export async function getDeviceDetail(
