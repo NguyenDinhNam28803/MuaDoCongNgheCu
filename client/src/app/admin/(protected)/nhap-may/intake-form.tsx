@@ -67,7 +67,7 @@ function IntakeFormInner({ onReset }: { onReset: () => void }) {
 
   if (state.done) {
     return (
-      <div className="flex flex-col gap-4 rounded-2xl border bg-card p-5">
+      <div className="flex max-w-2xl flex-col gap-4 rounded-2xl border bg-card p-5">
         <div className="flex items-center gap-3">
           <CheckCircle2 className="size-8 text-brand" aria-hidden />
           <p className="text-lg font-extrabold text-brand-ink">Đã nhập {state.done.count} máy vào kho</p>
@@ -91,8 +91,9 @@ function IntakeFormInner({ onReset }: { onReset: () => void }) {
   }
 
   return (
-    <form action={formAction} className="flex flex-col gap-4">
-      <section className="flex flex-col gap-3 rounded-2xl border bg-card p-4">
+    <form action={formAction} className="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-5">
+      <div className="flex min-w-0 flex-col gap-4 lg:flex-[3_1_0%]">
+      <section className="flex flex-col gap-3 rounded-2xl border bg-card p-4 md:p-5">
         <StepTitle n={1}>Nguồn máy</StepTitle>
         <input type="hidden" name="type" value={source} />
         <div role="radiogroup" aria-label="Nguồn máy" className="grid grid-cols-3 gap-1.5">
@@ -183,7 +184,7 @@ function IntakeFormInner({ onReset }: { onReset: () => void }) {
         </Button>
       </section>
 
-      <section className="rounded-2xl border bg-card p-4">
+      <section className="rounded-2xl border bg-card p-4 md:p-5">
         <Field label="Ghi chú (không bắt buộc)" name="note" defaultValue={valueOf(state.values, "note")} />
       </section>
 
@@ -192,17 +193,40 @@ function IntakeFormInner({ onReset }: { onReset: () => void }) {
           {state.error}
         </p>
       )}
-      <div className="sticky bottom-[4.5rem] z-10 -mx-4 flex flex-col gap-2 border-t bg-surface/95 px-4 py-3 backdrop-blur md:bottom-0 md:mx-0 md:rounded-2xl md:border">
-        <p className="flex justify-between text-sm text-muted-foreground">
+      </div>
+
+      {/* Điện thoại: thanh dính đáy. Màn hình rộng: thẻ tóm tắt cột phải. */}
+      <aside
+        aria-label="Tóm tắt phiếu nhập"
+        className="sticky bottom-[4.5rem] z-10 -mx-4 flex flex-col gap-2 border-t bg-surface/95 px-4 py-3 backdrop-blur md:bottom-0 md:mx-0 md:rounded-2xl md:border lg:top-6 lg:bottom-auto lg:flex-[1_1_300px] lg:gap-3 lg:bg-card lg:p-5 lg:backdrop-blur-none"
+      >
+        <h2 className="hidden text-[17px] font-bold lg:block">Tóm tắt phiếu nhập</h2>
+        <dl className="hidden flex-col gap-2 text-sm lg:flex">
+          <div className="flex justify-between gap-3">
+            <dt className="text-muted-foreground">Nguồn</dt>
+            <dd className="font-semibold">{sourceLabel}</dd>
+          </div>
+          <div className="flex justify-between gap-3">
+            <dt className="text-muted-foreground">Số máy</dt>
+            <dd className="font-mono font-semibold">{rows.length}</dd>
+          </div>
+        </dl>
+        <p className="flex justify-between text-sm text-muted-foreground lg:hidden">
           <span>
             {rows.length} máy · {sourceLabel}
           </span>
           {hasBlocking && <span className="font-semibold text-warn">Có máy không nhận được</span>}
         </p>
+        {hasBlocking && (
+          <p className="hidden rounded-xl bg-warn-soft px-3 py-2 text-sm font-semibold text-warn-ink lg:block">Có máy không nhận được</p>
+        )}
         <Button type="submit" disabled={pending || hasBlocking || photoUploading} className="h-13 rounded-xl text-base">
           {pending ? "Đang nhập…" : photoUploading ? "Đang tải ảnh…" : "Nhập kho"}
         </Button>
-      </div>
+        <p className="hidden text-[13px] text-muted-foreground lg:block">
+          <strong className="text-foreground">Bước tiếp theo:</strong> kiểm định từng máy để đưa lên kệ và website.
+        </p>
+      </aside>
     </form>
   );
 }

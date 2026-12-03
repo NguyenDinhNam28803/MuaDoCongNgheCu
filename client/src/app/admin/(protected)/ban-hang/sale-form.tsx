@@ -159,8 +159,9 @@ export function SaleForm({ maxDevices }: { maxDevices: number }) {
   const empty = devices.length === 0 && accessories.length === 0;
 
   return (
-    <form action={action} className="flex flex-col gap-5">
-      <section className="flex flex-col gap-3">
+    <form action={action} className="flex flex-col gap-5 lg:flex-row lg:items-start">
+      <div className="flex min-w-0 flex-col gap-5 lg:flex-[3_1_0%]">
+      <section className="flex flex-col gap-3 rounded-2xl border bg-card p-4 md:p-5">
         <StepTitle n={1}>Hàng bán</StepTitle>
         <DevicePicker onAdd={addDevice} />
         {devices.length > 0 && (
@@ -223,8 +224,10 @@ export function SaleForm({ maxDevices }: { maxDevices: number }) {
         )}
       </section>
 
-      <section className="flex flex-col gap-3">
-        <StepTitle n={2}>Khách hàng</StepTitle>
+      <section className="flex flex-col gap-3 rounded-2xl border bg-card p-4 md:grid md:grid-cols-2 md:gap-4 md:p-5">
+        <div className="md:col-span-2">
+          <StepTitle n={2}>Khách hàng</StepTitle>
+        </div>
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={nameId}>Tên khách</Label>
           <Input id={nameId} name="customerName" defaultValue={valueOf(state.values, "customerName")} maxLength={100} required autoComplete="off" className="h-11 text-base" />
@@ -233,13 +236,16 @@ export function SaleForm({ maxDevices }: { maxDevices: number }) {
           <Label htmlFor={phoneId}>Số điện thoại (tra bảo hành)</Label>
           <Input id={phoneId} name="customerPhone" defaultValue={valueOf(state.values, "customerPhone")} type="tel" inputMode="tel" required autoComplete="off" className="h-11 text-base" />
         </div>
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1.5 md:col-span-2">
           <Label htmlFor={noteId}>Ghi chú</Label>
           <Input id={noteId} name="note" defaultValue={valueOf(state.values, "note")} maxLength={500} autoComplete="off" className="h-11 text-base" />
         </div>
       </section>
 
-      <section className="flex flex-col gap-3">
+      </div>
+
+      <aside aria-label="Thanh toán" className="flex flex-col gap-4 lg:sticky lg:top-6 lg:flex-[1_1_320px]">
+      <section className="flex flex-col gap-3 rounded-2xl border bg-card p-4 md:p-5">
         <StepTitle n={3}>Thanh toán</StepTitle>
         <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Hình thức thanh toán">
           <Choice name="paymentMethod" value="CASH" defaultChecked={method === "CASH"}>
@@ -251,7 +257,7 @@ export function SaleForm({ maxDevices }: { maxDevices: number }) {
         </div>
       </section>
 
-      <div className="sticky bottom-20 flex flex-col gap-2 rounded-2xl border bg-card p-4 shadow-sm md:bottom-4">
+      <div className="sticky bottom-20 flex flex-col gap-2 rounded-2xl border bg-card p-4 shadow-sm md:bottom-4 md:p-5 lg:static lg:shadow-none">
         <p className="flex items-baseline justify-between">
           <span className="text-sm text-muted-foreground">Tổng cộng</span>
           <span className="font-mono text-xl font-extrabold" data-testid="sale-total">
@@ -266,7 +272,9 @@ export function SaleForm({ maxDevices }: { maxDevices: number }) {
         <Button type="submit" disabled={pending || empty} className="h-12 text-base">
           {pending ? "Đang lưu…" : "Bán & in phiếu"}
         </Button>
+        <p className="text-xs text-muted-foreground">Bảo hành tạo tự động theo Cài đặt.</p>
       </div>
+      </aside>
     </form>
   );
 }
