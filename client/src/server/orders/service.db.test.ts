@@ -100,6 +100,20 @@ describe("counterSale", () => {
     expect((await db.productVariant.findUniqueOrThrow({ where: { id: accessoryId } })).stockQty).toBe(1);
   });
 
+  it("đơn, nhật ký đơn, nhật ký máy và ngày bán đều lấy theo `now` truyền vào (dữ liệu mẫu, nhập bù)", async () => {
+    const d = await listed();
+    const r = await counterSale(db, staff, counter([d.id]), { now: NOW });
+    const order = await db.order.findUniqueOrThrow({ where: { id: r.orderId }, include: { events: true } });
+    expect(order.createdAt).toEqual(NOW);
+    expect(order.events.map((e) => e.createdAt)).toEqual([NOW]);
+    const device = await db.device.findUniqueOrThrow({
+      where: { id: d.id },
+      include: { events: { where: { toStatus: "SOLD" } } },
+    });
+    expect(device.soldAt).toEqual(NOW);
+    expect(device.events.map((e) => e.createdAt)).toEqual([NOW]);
+  });
+
   it("snapshots the price at sale time; a later price change does not touch the order", async () => {
     const d = await listed();
     const r = await counterSale(db, staff, counter([d.id]), { now: NOW });

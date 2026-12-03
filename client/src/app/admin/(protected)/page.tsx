@@ -20,8 +20,8 @@ import { formatVnd } from "@/lib/money";
 import { CHANNEL_LABEL, ORDER_STATUS_LABEL, formatDateTime } from "@/lib/order-labels";
 import { can } from "@/server/auth/permissions";
 import { prisma } from "@/server/db";
-import { countPipeline, countStaleListed } from "@/server/inventory/queries";
-import { listOrders } from "@/server/orders/queries";
+import { countPipeline, countStale } from "@/server/inventory/queries";
+import { countOrdersByStatus, listOrders } from "@/server/orders/queries";
 import { getShopInfo } from "@/server/shop/settings";
 import { ORDER_TONE } from "./don-hang/tone";
 
@@ -34,12 +34,15 @@ export default async function AdminHomePage() {
   const canSell = can(user.role, "order.sell");
   const now = new Date();
   const shop = await getShopInfo(prisma);
-  const [p, stale, pending, recent] = await Promise.all([
+  const [p, stale, orders, recent] = await Promise.all([
     countPipeline(prisma, now),
-    countStaleListed(prisma, shop.staleDays, now),
-    canSell ? prisma.order.count({ where: { status: "PENDING" } }) : Promise.resolve(0),
+    countStale(prisma, shop.staleDays, now),
+    canSell ? countOrdersByStatus(prisma, user, now) : null,
     canSell ? listOrders(prisma, user, { page: 1 }).then((r) => r.items.slice(0, 5)) : Promise.resolve([]),
   ]);
+  // Chỉ đơn còn hạn giữ mới cần gọi khách; đơn quá hạn: máy đã mở bán lại, cron sẽ tự hủy.
+  const pending = orders?.pendingActive ?? 0;
+  const expired = orders?.pendingExpired ?? 0;
   const processing = p.intake + p.inspecting + p.refurbishing;
   const todoCount = (pending > 0 ? 1 : 0) + (stale > 0 ? 1 : 0) + (p.intake > 0 ? 1 : 0);
 
@@ -61,20 +64,29 @@ export default async function AdminHomePage() {
       desc: "Gọi khách xác nhận trước khi hết thời gian giữ máy.",
       action: { label: "Xử lý", href: "/admin/don-hang?status=PENDING", primary: true },
     },
+    expired > 0 && {
+      key: "expired",
+      tone: "info" as const,
+      icon: Clock,
+      title: `${expired} đơn website đã quá hạn giữ máy`,
+      desc: "Máy đã mở bán lại. Đơn sẽ tự hủy ở lần dọn dẹp kế tiếp; khách đã chuyển khoản thì cần hoàn tiền.",
+      action: { label: "Xem đơn", href: "/admin/don-hang?status=PENDING" },
+    },
     stale > 0 && {
       key: "stale",
       tone: "warn" as const,
       icon: AlertTriangle,
       title: `${stale} máy tồn kho quá ${shop.staleDays} ngày`,
-      desc: "Cân nhắc giảm giá hoặc đưa lên đầu trang chủ.",
-      action: { label: "Xem máy", href: "/admin/kho?tab=listed" },
+      desc: "Tính từ ngày vào kho, kể cả máy chưa lên kệ. Cân nhắc giảm giá hoặc đưa lên đầu trang chủ.",
+      // Chủ: trang Báo cáo có đúng danh sách máy tồn lâu; nhân viên không xem được Báo cáo → mở kho.
+      action: { label: "Xem máy", href: can(user.role, "report.viewProfit") ? "/admin/bao-cao" : "/admin/kho?tab=listed" },
     },
     p.intake > 0 && {
       key: "intake",
       tone: "info" as const,
       icon: ClipboardCheck,
       title: `${p.intake} máy chờ kiểm định`,
-      desc: "Đã nhập, chưa có biên bản kiểm định.",
+      desc: "Máy mới nhập hoặc khách trả về, cần kiểm định trước khi lên kệ.",
       action: { label: "Kiểm định", href: "/admin/kho?tab=processing" },
     },
   ].filter((t): t is Exclude<typeof t, false> => Boolean(t));

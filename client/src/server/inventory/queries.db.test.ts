@@ -3,7 +3,9 @@ import { createUser, resetDb, testDb as db, TEST_OWNER } from "../../../test/db"
 import type { SessionUser } from "../auth/session";
 import { ForbiddenError } from "../auth/permissions";
 import { createProduct, getProduct } from "../catalog/products";
-import { countDevicesByTab, countPipeline, countStaleListed, getDeviceDetail, getIdDocViewUrl, listDevices } from "./queries";
+import { reserveDevice, transition } from "../devices/service";
+import { stockSummary } from "../reports/queries";
+import { countDevicesByTab, countPipeline, countStale, getDeviceDetail, getIdDocViewUrl, listDevices } from "./queries";
 
 beforeEach(resetDb);
 afterAll(() => db.$disconnect());
@@ -58,11 +60,14 @@ async function device(over: Record<string, unknown> = {}) {
       status: "LISTED",
       listedAt: new Date(NOW.getTime() - 12 * DAY),
       acquisitionId: acq.id,
+      // Vào kho 12 ngày trước NOW (trigger mở vòng 1 theo createdAt); +1ms mỗi máy để giữ thứ tự tạo.
+      createdAt: new Date(NOW.getTime() - 12 * DAY - 1000 + ++seq),
       events: { create: { toStatus: "INTAKE", actorId: owner.id, reason: "Nhập máy" } },
       ...over,
     },
   });
 }
+let seq = 0;
 
 describe("listDevices", () => {
   it("never includes costPrice for STAFF, includes it for OWNER", async () => {
@@ -200,13 +205,27 @@ describe("countPipeline", () => {
   });
 });
 
-describe("countStaleListed", () => {
-  it("counts listed devices older than staleDays, with the same age rule as the list", async () => {
-    await device({ listedAt: new Date(NOW.getTime() - 31 * DAY) }); // 31 ngày > 30 → tồn lâu
-    await device({ imei: "356938035643809", listedAt: new Date(NOW.getTime() - 30 * DAY) }); // đúng 30 ngày → chưa
-    await device({ imei: null, serial: "SN-OLD-SOLD", status: "SOLD", listedAt: new Date(NOW.getTime() - 90 * DAY) });
-    expect(await countStaleListed(db, 30, NOW)).toBe(1);
+describe("countStale — một định nghĩa tuổi kho cho Tổng quan, Kho, Báo cáo", () => {
+  const ago = (d: number) => new Date(NOW.getTime() - d * DAY);
+
+  it("đếm máy còn trong kho có vòng hiện tại quá staleDays; trùng với stockSummary và cột tuổi kho", async () => {
+    await device({ createdAt: ago(31) }); // đang bán, 31 ngày > 30 → tồn lâu
+    await device({ imei: "356938035643809", createdAt: ago(30) }); // đúng 30 ngày → chưa
+    await device({ imei: null, serial: "SN-OLD-INTAKE", status: "INTAKE", listedAt: null, createdAt: ago(40) }); // chưa kiểm định vẫn giam vốn
+    await device({ imei: null, serial: "SN-OLD-SOLD", status: "SOLD", createdAt: ago(90) }); // đã bán: không tính
+    expect(await countStale(db, 30, NOW)).toBe(2);
+    expect((await stockSummary(db, owner, 30, NOW)).stale).toHaveLength(2);
     const ages = (await listDevices(db, owner, { tab: "listed" }, NOW)).items.map((d) => d.ageDays).sort();
     expect(ages).toEqual([30, 31]);
+  });
+
+  it("máy nằm kệ lâu, khách đặt giữ rồi hủy: tuổi kho không bị đặt lại", async () => {
+    const d = await device({ createdAt: ago(60), listedAt: ago(59) });
+    await reserveDevice(db, { deviceId: d.id, holdMinutes: 60, now: NOW });
+    await transition(db, { deviceId: d.id, from: "RESERVED", to: "LISTED", reason: "Hủy đơn", now: NOW });
+    const after = await db.device.findUniqueOrThrow({ where: { id: d.id } });
+    expect(after.listedAt).toEqual(ago(59)); // website không đẩy máy lên đầu như hàng mới
+    expect((await listDevices(db, owner, { tab: "listed" }, NOW)).items[0].ageDays).toBe(60);
+    expect(await countStale(db, 30, NOW)).toBe(1);
   });
 });

@@ -75,6 +75,35 @@ function searchWhere(q: string | undefined): Prisma.OrderWhereInput {
   return { OR: or };
 }
 
+export type OrderCounts = {
+  byStatus: Record<OrderStatus, number>;
+  all: number;
+  /** Đơn chờ xác nhận CÒN hạn giữ máy: việc cần gọi khách (cùng điều kiện với giới hạn 2 đơn/SĐT khi đặt). */
+  pendingActive: number;
+  /**
+   * Đơn chờ đã QUÁ hạn giữ: máy đã coi như mở bán lại (hết hạn giữ xử lý "lười"), cron dọn dẹp sẽ hủy đơn.
+   * Không nhắc gọi khách; nếu số này lớn kéo dài nghĩa là cron chưa chạy.
+   */
+  pendingExpired: number;
+};
+
+/** Số đơn theo trạng thái cho chip lọc, badge menu và trang Tổng quan. */
+export async function countOrdersByStatus(db: Db, viewer: SessionUser, now: Date = new Date()): Promise<OrderCounts> {
+  assertCan(viewer.role, "order.sell");
+  const [groups, pendingActive] = await Promise.all([
+    db.order.groupBy({ by: ["status"], _count: { _all: true } }),
+    db.order.count({ where: { status: "PENDING", holdUntil: { gt: now } } }),
+  ]);
+  const byStatus = Object.fromEntries(ORDER_STATUSES.map((s) => [s, 0])) as Record<OrderStatus, number>;
+  for (const g of groups) byStatus[g.status] = g._count._all;
+  return {
+    byStatus,
+    all: groups.reduce((n, g) => n + g._count._all, 0),
+    pendingActive,
+    pendingExpired: byStatus.PENDING - pendingActive,
+  };
+}
+
 export async function listOrders(
   db: Db,
   viewer: SessionUser,

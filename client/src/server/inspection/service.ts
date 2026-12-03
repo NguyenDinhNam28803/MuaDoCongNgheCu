@@ -85,11 +85,11 @@ function checkLengths(input: InspectionInput) {
 }
 
 /** INTAKE / RETURNED → INSPECTING. */
-export async function startInspection(db: Db, actor: SessionUser, deviceId: string): Promise<void> {
+export async function startInspection(db: Db, actor: SessionUser, deviceId: string, deps: { now?: Date } = {}): Promise<void> {
   assertCan(actor.role, "device.inspect");
   const device = await loadDevice(db, deviceId);
   if (device.status !== "INTAKE" && device.status !== "RETURNED") fail("Máy không ở trạng thái chờ kiểm định");
-  await transition(db, { deviceId, from: device.status, to: "INSPECTING", actorId: actor.id, reason: "Bắt đầu kiểm định" });
+  await transition(db, { deviceId, from: device.status, to: "INSPECTING", actorId: actor.id, reason: "Bắt đầu kiểm định", now: deps.now });
 }
 
 function normalizeChecklist(category: Parameters<typeof checklistFor>[0], items: ChecklistResult[]): ChecklistResult[] {
@@ -158,6 +158,7 @@ export async function submitInspection(
         replacedParts: input.replacedParts.map((p) => p.trim()).filter(Boolean),
         photoKeys,
         hasThumbs,
+        ...(deps.now && { createdAt: deps.now }),
         accountLocked: input.accountLocked,
         dataWiped: input.dataWiped,
         passed: input.decision !== "REJECT",
@@ -196,6 +197,7 @@ export async function finishRefurbish(
   actor: SessionUser,
   deviceId: string,
   input: { cost: bigint; note: string | null; listPrice: bigint; batteryPct?: number | null; replacedParts?: string[] },
+  deps: { now?: Date } = {},
 ): Promise<void> {
   assertCan(actor.role, "device.inspect");
   if (input.listPrice <= 0n) fail("Nhập giá bán");
@@ -224,12 +226,13 @@ export async function finishRefurbish(
         dataWiped: latest!.dataWiped,
         passed: true,
         notes: note ? `Sau tân trang: ${note}` : "Sau tân trang",
+        ...(deps.now && { createdAt: deps.now }),
       },
     });
     if (input.cost > 0n) {
       // Chi phí thuộc vòng hiện tại: lần mua lại sau sẽ có vòng mới, không cộng dồn chi phí cũ.
       const cycleId = await openCycleId(tx, deviceId);
-      await tx.deviceCost.create({ data: { deviceId, cycleId, type: "REFURBISH", amount: input.cost, note } });
+      await tx.deviceCost.create({ data: { deviceId, cycleId, type: "REFURBISH", amount: input.cost, note, ...(deps.now && { createdAt: deps.now }) } });
     }
     await transitionInTx(tx, {
       deviceId,
@@ -238,6 +241,7 @@ export async function finishRefurbish(
       actorId: actor.id,
       reason: "Tân trang xong",
       data: { isRefurbished: true, listPrice: input.listPrice, batteryPct },
+      now: deps.now,
     });
   });
 }

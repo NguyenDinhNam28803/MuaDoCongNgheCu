@@ -4,6 +4,7 @@ import { ForbiddenError } from "../auth/permissions";
 import { CatalogRuleError } from "./errors";
 import {
   addVariant,
+  countProductsByCategory,
   createProduct,
   deleteVariant,
   getProduct,
@@ -219,6 +220,27 @@ describe("searchVariants", () => {
     const { productId } = await makeIphone();
     await setArchived(db, TEST_OWNER, { productId }, true);
     expect(await searchVariants(db, "iphone")).toHaveLength(0);
+  });
+});
+
+describe("countProductsByCategory", () => {
+  it("đếm model theo loại, bỏ model đã ẩn trừ khi được yêu cầu", async () => {
+    const { productId } = await makeIphone();
+    await createProduct(db, TEST_OWNER, { name: "Galaxy S24", brand: "Samsung", category: "PHONE", firstVariant: phoneVariant() });
+    await createProduct(db, TEST_OWNER, {
+      name: "Sạc 20W",
+      brand: "Apple",
+      category: "ACCESSORY",
+      firstVariant: phoneVariant({ isSerialized: false, storage: null, color: null }),
+    });
+    await setArchived(db, TEST_OWNER, { productId }, true);
+
+    const visible = await countProductsByCategory(db);
+    expect(visible.all).toBe(2);
+    expect(visible.byCategory).toMatchObject({ PHONE: 1, ACCESSORY: 1, LAPTOP: 0 });
+    const all = await countProductsByCategory(db, { includeArchived: true });
+    expect(all.all).toBe(3);
+    expect(all.byCategory.PHONE).toBe(2);
   });
 });
 

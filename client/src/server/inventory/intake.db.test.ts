@@ -282,3 +282,20 @@ describe("checkIdentifier", () => {
     expect(await checkIdentifier(db, { imei: IMEI2 })).toEqual({ status: "blocked", deviceId: d.id });
   });
 });
+
+describe("intakeDevices — đồng hồ truyền vào", () => {
+  it("mọi mốc thời gian của phiếu nhập lấy theo `now` (dữ liệu mẫu, nhập bù)", async () => {
+    const now = new Date("2026-09-15T03:00:00Z");
+    const r = await intakeDevices(db, actor, tradeIn(), { ...exists, now });
+    const acq = await db.acquisition.findUniqueOrThrow({ where: { id: r.acquisitionId } });
+    const device = await db.device.findUniqueOrThrow({
+      where: { id: r.deviceIds[0] },
+      include: { events: true, cycles: true },
+    });
+    expect(acq.createdAt).toEqual(now);
+    expect(device.createdAt).toEqual(now);
+    expect(device.events.map((e) => e.createdAt)).toEqual([now]);
+    // Vòng 1 do trigger mở, lấy theo Device.createdAt.
+    expect(device.cycles.map((c) => c.startedAt)).toEqual([now]);
+  });
+});

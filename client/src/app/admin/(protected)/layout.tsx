@@ -5,8 +5,8 @@ import { Search, ShoppingCart, SquarePlus } from "lucide-react";
 import { NAV_GROUP_LABEL, navItemsFor, type NavGroup } from "@/lib/admin-nav";
 import { requireUser } from "@/lib/auth/dal";
 import { can } from "@/server/auth/permissions";
+import { adminBadges } from "@/server/admin/badges";
 import { prisma } from "@/server/db";
-import { tabWhere } from "@/server/inventory/queries";
 import { AdminNav, type AdminNavItem } from "./admin-nav";
 
 export const metadata: Metadata = { robots: { index: false, follow: false } };
@@ -28,11 +28,8 @@ async function AdminChrome({ children }: { children: React.ReactNode }) {
   const canSell = can(user.role, "order.sell");
   const canIntake = can(user.role, "device.intake");
 
-  // Số việc cần xử lý cho sidebar: máy chờ xử lý và đơn online chờ xác nhận.
-  const [processing, pendingOrders] = await Promise.all([
-    prisma.device.count({ where: tabWhere("processing", new Date()) }),
-    canSell ? prisma.order.count({ where: { status: "PENDING" } }) : Promise.resolve(0),
-  ]);
+  // Số việc cần xử lý cho sidebar: máy chờ xử lý và đơn online chờ xác nhận (còn hạn giữ).
+  const { processing, pendingOrders } = await adminBadges(prisma, user);
 
   const items: AdminNavItem[] = navItemsFor(user.role).map(({ href, label, longLabel, group }) => ({
     href,

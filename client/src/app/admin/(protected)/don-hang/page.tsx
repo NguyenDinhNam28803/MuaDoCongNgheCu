@@ -10,7 +10,7 @@ import { formatVnd } from "@/lib/money";
 import { CHANNEL_LABEL, ORDER_STATUS_LABEL, PAYMENT_STATUS_LABEL, formatDateTime } from "@/lib/order-labels";
 import { parsePageParam } from "@/lib/page-param";
 import { prisma } from "@/server/db";
-import { ORDER_CHANNELS, ORDER_PAGE_SIZE, ORDER_STATUSES, listOrders } from "@/server/orders/queries";
+import { ORDER_CHANNELS, ORDER_PAGE_SIZE, ORDER_STATUSES, countOrdersByStatus, listOrders } from "@/server/orders/queries";
 import { ORDER_TONE } from "./tone";
 
 export const metadata: Metadata = { title: "Đơn hàng" };
@@ -28,13 +28,17 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/don
   const q = one(sp.q) ?? "";
   const page = parsePageParam(one(sp.page));
 
-  const [{ items, total }, byStatus] = await Promise.all([
+  const now = new Date();
+  const [{ items, total }, counts] = await Promise.all([
     listOrders(prisma, user, { status, channel, q, page }),
-    prisma.order.groupBy({ by: ["status"], _count: { _all: true } }),
+    countOrdersByStatus(prisma, user, now),
   ]);
-  const countOf = (s: OrderStatus) => byStatus.find((r) => r.status === s)?._count._all ?? 0;
-  const allCount = byStatus.reduce((n, r) => n + r._count._all, 0);
-  const pending = countOf("PENDING");
+  const countOf = (s: OrderStatus) => counts.byStatus[s];
+  const allCount = counts.all;
+  // Banner chỉ nhắc đơn còn hạn giữ; đơn quá hạn: máy đã mở bán lại, cron sẽ tự hủy.
+  const pending = counts.pendingActive;
+  const isExpired = (o: { status: OrderStatus; holdUntil: Date | null }) =>
+    o.status === "PENDING" && o.holdUntil !== null && o.holdUntil <= now;
   const pages = Math.max(1, Math.ceil(total / ORDER_PAGE_SIZE));
   const href = (p: Record<string, string | number | undefined>) => {
     const params = { status, channel, q: q || undefined, ...p };
@@ -120,7 +124,8 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/don
             </ListHead>
             <ul>
               {items.map((o) => {
-                const hot = o.status === "PENDING";
+                const expired = isExpired(o);
+                const hot = o.status === "PENDING" && !expired;
                 return (
                   <li
                     key={o.id}
@@ -151,7 +156,11 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/don
                         {o.status !== "CANCELLED" ? PAYMENT_STATUS_LABEL[o.paymentStatus] : "—"}
                       </span>
                       <span className="col-start-2 row-start-2 justify-self-end md:col-start-auto md:row-start-auto md:justify-self-start">
-                        <StatusBadge tone={ORDER_TONE[o.status]}>{ORDER_STATUS_LABEL[o.status]}</StatusBadge>
+                        {expired ? (
+                          <StatusBadge tone="done">Quá hạn giữ</StatusBadge>
+                        ) : (
+                          <StatusBadge tone={ORDER_TONE[o.status]}>{ORDER_STATUS_LABEL[o.status]}</StatusBadge>
+                        )}
                       </span>
                       <span className="hidden text-[13px] whitespace-nowrap text-muted-foreground md:block">
                         {formatDateTime(o.createdAt)}
