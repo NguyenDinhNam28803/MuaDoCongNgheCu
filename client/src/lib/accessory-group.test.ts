@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accessoryGroup, parseGroup } from "./accessory-group";
+import { ACCESSORY_GROUPS, ACCESSORY_GROUP_IMAGE, accessoryGroup, parseGroup } from "./accessory-group";
 
 describe("accessoryGroup", () => {
   it.each([
@@ -27,5 +27,14 @@ describe("parseGroup", () => {
     [["audio"], undefined],
   ])("%o → %o", (v, g) => {
     expect(parseGroup(v)).toBe(g);
+  });
+});
+
+describe("ACCESSORY_GROUP_IMAGE", () => {
+  it("mỗi nhóm có một ảnh SVG riêng trong public/accessories", async () => {
+    const { existsSync } = await import("node:fs");
+    const paths = ACCESSORY_GROUPS.map((g) => ACCESSORY_GROUP_IMAGE[g]);
+    expect(new Set(paths).size).toBe(ACCESSORY_GROUPS.length);
+    for (const p of paths) expect(existsSync(`public${p}`)).toBe(true);
   });
 });

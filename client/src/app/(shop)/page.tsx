@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, Check, Headphones, Laptop, Search, Smartphone, Tablet, Watch } from "lucide-react";
+import { ArrowRight, Check, Clock, Headphones, Laptop, MapPin, Navigation, Search, Smartphone, Tablet, Watch } from "lucide-react";
 import { conditionBadges, coverImgProps, deviceHref, PhotoPlaceholder } from "@/components/shop/device-card";
 import { DeviceStory } from "@/components/shop/device-story";
 import { Hero3D } from "@/components/shop/hero-3d";
 import { TradeInEstimator } from "@/components/shop/trade-in-estimator";
+import { mapsEmbedUrl, mapsUrl } from "@/lib/maps";
 import { formatVnd } from "@/lib/money";
 import { homeData, shopInfo } from "@/lib/shop-data";
 import { GRADE_CRITERIA } from "@/server/inspection/templates";
@@ -231,6 +232,48 @@ export default async function HomePage() {
           ))}
         </div>
       </section>
+
+      <VisitShop address={shop.address} hours={shop.hours} />
     </div>
+  );
+}
+
+/** "Ghé cửa hàng": địa chỉ, giờ mở cửa, nút chỉ đường + bản đồ nhúng (chỉ khi chủ shop đã nhập địa chỉ thật). */
+function VisitShop({ address, hours }: { address: string; hours: string }) {
+  const directions = mapsUrl(address);
+  const embed = mapsEmbedUrl(address);
+  if (!directions || !embed) return null;
+  return (
+    <section aria-labelledby="visit" className="grid gap-5 rounded-[2rem] border bg-card p-5 sm:p-8 lg:grid-cols-[minmax(0,22rem)_1fr] lg:items-center">
+      <div className="flex flex-col gap-4">
+        <h2 id="visit" className="text-2xl font-extrabold tracking-tight sm:text-3xl">
+          Ghé cửa hàng
+        </h2>
+        <p className="flex items-start gap-2.5">
+          <MapPin className="mt-0.5 size-5 shrink-0 text-brand" aria-hidden />
+          <span className="font-semibold">{address}</span>
+        </p>
+        <p className="flex items-start gap-2.5 text-muted-foreground">
+          <Clock className="mt-0.5 size-5 shrink-0 text-brand" aria-hidden />
+          {hours}
+        </p>
+        <p className="text-sm text-muted-foreground">Đến xem máy tận tay, kiểm tra kỹ rồi mới trả tiền.</p>
+        <a
+          href={directions}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex min-h-12 items-center justify-center gap-2 self-start rounded-xl bg-brand px-5 font-bold text-white hover:bg-brand-ink"
+        >
+          <Navigation className="size-4" aria-hidden /> Chỉ đường
+        </a>
+      </div>
+      <iframe
+        src={embed}
+        title="Bản đồ đường tới cửa hàng"
+        loading="lazy"
+        referrerPolicy="strict-origin-when-cross-origin"
+        className="aspect-[4/3] w-full rounded-2xl border bg-muted sm:aspect-[16/9]"
+      />
+    </section>
   );
 }

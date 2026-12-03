@@ -1,14 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { Headphones, MessageCircle, Package, PlugZap, ShieldCheck, type LucideIcon } from "lucide-react";
-import { ACCESSORY_GROUPS, ACCESSORY_GROUP_LABEL, accessoryGroup, parseGroup, type AccessoryGroup } from "@/lib/accessory-group";
+import { MessageCircle } from "lucide-react";
+import { ACCESSORY_GROUPS, ACCESSORY_GROUP_IMAGE, ACCESSORY_GROUP_LABEL, accessoryGroup, parseGroup } from "@/lib/accessory-group";
 import { formatVnd } from "@/lib/money";
 import { accessoryList, shopInfo } from "@/lib/shop-data";
 
 export const metadata: Metadata = { title: "Phụ kiện", description: "Ốp lưng, cường lực, sạc, cáp và phụ kiện công nghệ." };
 
-const GROUP_ICON: Record<AccessoryGroup, LucideIcon> = { charge: PlugZap, protect: ShieldCheck, audio: Headphones, other: Package };
 const LOW_STOCK = 3;
 
 const chip = (active: boolean) =>
@@ -46,13 +45,11 @@ async function AccessoryList({ searchParams }: { searchParams: Promise<Record<st
       ) : (
         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
           {shown.map((a) => {
-            const Icon = GROUP_ICON[a.group];
             const low = a.inStock <= LOW_STOCK;
             return (
               <li key={a.id} className="flex flex-col overflow-hidden rounded-2xl border bg-card">
-                <div className="flex h-24 items-center justify-center bg-muted text-brand sm:h-32" aria-hidden>
-                  <Icon className="size-9 sm:size-11" strokeWidth={1.6} />
-                </div>
+                {/* eslint-disable-next-line @next/next/no-img-element -- ảnh minh họa SVG tĩnh của nhóm; tên món đã có bên dưới */}
+                <img src={ACCESSORY_GROUP_IMAGE[a.group]} alt="" width={240} height={160} loading="lazy" className="aspect-[3/2] w-full object-cover" />
                 <div className="flex flex-1 flex-col gap-1.5 p-3 sm:p-3.5">
                   <p className="leading-snug font-bold">{a.name}</p>
                   {a.label !== "Mặc định" && <p className="text-[13px] text-muted-foreground">{a.label}</p>}

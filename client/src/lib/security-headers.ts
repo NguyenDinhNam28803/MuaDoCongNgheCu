@@ -3,10 +3,11 @@
 // CSP — đánh đổi đã chọn: Next.js chèn script inline (RSC payload). Chặn hẳn script inline cần nonce theo
 // từng request, buộc mọi trang render động và mất cache tĩnh của Cache Components. Vì vậy script-src giữ
 // 'unsafe-inline' (XSS lưu trữ đã chặn ở nguồn: React escape mặc định + serializeJsonLd), còn lại siết chặt:
-// không cho nhúng iframe, không plugin, ảnh/kết nối chỉ tới đúng các host kho ảnh S3.
+// trang mình không cho ai nhúng (frame-ancestors), chỉ nhúng đúng bản đồ Google ở trang chủ (frame-src), không plugin, ảnh/kết nối chỉ tới đúng các host kho ảnh S3.
 // CSP chỉ bật ở production: dev server cần eval + websocket cho hot reload.
 
 import { VIETQR_ORIGIN } from "../server/orders/vietqr";
+import { MAPS_EMBED_ORIGIN } from "./maps-origin";
 
 type Env = Partial<Record<string, string | undefined>>;
 
@@ -56,6 +57,8 @@ export function contentSecurityPolicy(env: Env): string {
     `connect-src 'self' ${storage}`.trim(),
     "media-src 'self' blob:",
     "worker-src 'self' blob:",
+    // Bản đồ nhúng ở mục "Ghé cửa hàng" trang chủ.
+    `frame-src ${MAPS_EMBED_ORIGIN}`,
     "frame-ancestors 'none'",
     "object-src 'none'",
     "base-uri 'self'",
