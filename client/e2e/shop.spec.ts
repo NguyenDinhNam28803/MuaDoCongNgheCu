@@ -133,6 +133,15 @@ test("phụ kiện: chip nhóm lọc theo tên, có nút hỏi Zalo", async ({ p
   await expect(page.getByText("Củ sạc 20W")).toHaveCount(0);
 });
 
+test("chính sách: 3 thẻ hạng máy, ô tóm tắt bảo hành và đổi trả", async ({ page }) => {
+  await page.goto("/chinh-sach#hang-may");
+  const grades = page.locator("#hang-may");
+  for (const g of ["A", "B", "C"]) await expect(grades.getByRole("heading", { name: `Hạng ${g}` })).toBeVisible();
+  await expect(page.locator("#bao-hanh")).toContainText("30 ngày");
+  await expect(page.locator("#doi-tra")).toContainText("7 ngày");
+  await expect(page.getByRole("navigation", { name: "Mục lục" }).first()).toBeVisible();
+});
+
 test("trang máy hiện hộ chiếu, không lộ giá vốn hay IMEI", async ({ page }) => {
   await page.goto("/may");
   await page.getByRole("link", { name: /iPhone 13/ }).click();
