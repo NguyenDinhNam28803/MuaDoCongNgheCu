@@ -8,6 +8,8 @@ import type { SessionUser } from "../auth/session";
 import { normalizePhone } from "../auth/phone";
 import { variantLabel } from "../catalog/products";
 import { availableForSaleWhere } from "../devices/service";
+import { publicUrl } from "../storage/s3";
+import { thumbKeyOf } from "../storage/keys";
 import { grossProfit } from "../reports/profit";
 import { parseIdentifier } from "@/lib/device-id";
 
@@ -243,7 +245,15 @@ export type PublicOrder = {
   holdUntil: Date | null;
   createdAt: Date;
   cancelReason: string | null;
-  lines: { name: string; variantLabel: string; grade: Grade | null; quantity: number; unitPrice: bigint }[];
+  lines: {
+    name: string;
+    variantLabel: string;
+    grade: Grade | null;
+    quantity: number;
+    unitPrice: bigint;
+    /** Ảnh đầu của biên bản kiểm định lúc đặt (bản 480px nếu có); null với phụ kiện / máy chưa có ảnh. */
+    photoUrl: string | null;
+  }[];
 };
 
 export async function getPublicOrder(db: Db, accessToken: string): Promise<PublicOrder | null> {
@@ -253,11 +263,19 @@ export async function getPublicOrder(db: Db, accessToken: string): Promise<Publi
     include: {
       items: {
         orderBy: { id: "asc" },
-        include: { device: { select: { grade: true, variant: { select: variantSelect } } }, variant: { select: variantSelect } },
+        include: {
+          device: { select: { grade: true, variant: { select: variantSelect } } },
+          variant: { select: variantSelect },
+          inspectionReport: { select: { photoKeys: true, hasThumbs: true } },
+        },
       },
     },
   });
   if (!o) return null;
+  const photoOf = (r: { photoKeys: string[]; hasThumbs: boolean } | null) => {
+    const key = r?.photoKeys[0];
+    return key ? publicUrl(r.hasThumbs ? thumbKeyOf(key) : key) : null;
+  };
   return {
     code: o.code,
     status: o.status,
@@ -277,6 +295,7 @@ export async function getPublicOrder(db: Db, accessToken: string): Promise<Publi
         grade: it.device?.grade ?? null,
         quantity: it.quantity,
         unitPrice: it.unitPrice,
+        photoUrl: photoOf(it.inspectionReport),
       };
     }),
   };

@@ -1,5 +1,8 @@
 import { expect, test } from "@playwright/test";
+import { saveShopInfo } from "../src/server/shop/settings";
 import { clearShopCache, createUser, login, resetDb, testDb } from "./helpers";
+
+const OWNER = { id: "e2e-owner", name: "Chủ", phone: "0900000000", role: "OWNER" } as const;
 
 const IMEI = "490154203237518";
 const photo = (n: number) => `devices/2026/11/${String(n).padStart(24, "0")}.webp`;
@@ -131,6 +134,8 @@ test("phụ kiện: chip nhóm lọc theo tên, có nút hỏi Zalo", async ({ p
   await expect(page).toHaveURL(/\/phu-kien\?nhom=protect$/);
   await expect(page.getByText("Kính cường lực iPhone 14")).toBeVisible();
   await expect(page.getByText("Củ sạc 20W")).toHaveCount(0);
+  // Ảnh minh họa theo nhóm (trang trí, alt rỗng): thẻ cường lực dùng ảnh nhóm "bảo vệ".
+  await expect(page.locator('img[src="/accessories/protect.svg"]')).toHaveCount(1);
 });
 
 test("chính sách: 3 thẻ hạng máy, ô tóm tắt bảo hành và đổi trả", async ({ page }) => {
@@ -154,12 +159,43 @@ test("trang máy hiện hộ chiếu, không lộ giá vốn hay IMEI", async ({
   await expect(passport).toContainText("Đã qua sử dụng, nguyên trạng");
   await expect(page.getByText("9.000.000 ₫").first()).toBeVisible();
   await expect(page.getByRole("img", { name: /Ảnh thật/ })).toHaveCount(4);
+  // Tóm tắt hộ chiếu ngay dưới giá, dẫn xuống phần chi tiết.
+  await expect(page.getByRole("link", { name: /Đã kiểm định · Hạng B · Pin 87%/ })).toHaveAttribute("href", "#passport");
+
+  // Bấm ảnh → xem phóng to toàn màn hình, ← → đổi ảnh, Esc đóng.
+  await page.getByRole("link", { name: "Phóng to ảnh 1" }).click();
+  const zoom = page.getByRole("dialog");
+  await expect(zoom).toContainText("1 / 4");
+  await page.keyboard.press("ArrowRight");
+  await expect(zoom).toContainText("2 / 4");
+  await zoom.getByRole("button", { name: "Ảnh sau" }).click();
+  await expect(zoom).toContainText("3 / 4");
+  await page.keyboard.press("ArrowLeft");
+  await expect(zoom).toContainText("2 / 4");
+  await page.keyboard.press("Escape");
+  await expect(zoom).toHaveCount(0);
+  await expect(page.getByRole("img", { name: /Ảnh thật/ })).toHaveCount(4); // ảnh phóng to không tính trùng
 
   const html = await page.content();
   expect(html).not.toContain("5123000");
   expect(html).not.toContain("5.123.000");
   expect(html).not.toContain(IMEI);
   expect(html).toContain('"@type":"Product"');
+});
+
+test("máy còn bán cũng có mục Máy tương tự cùng loại", async ({ page }) => {
+  const p14 = await testDb.product.create({
+    data: { slug: "iphone-14", name: "iPhone 14", brand: "Apple", category: "PHONE", variants: { create: { sku: "IP14", storage: "128GB" } } },
+    include: { variants: true },
+  });
+  await listedDevice(p14.variants[0].id, { listPrice: 12_000_000n });
+  await clearShopCache(page);
+
+  await page.goto(`/may/iphone-13-128gb-${iphoneId}`);
+  const similar = page.getByRole("region", { name: "Máy tương tự" });
+  await expect(similar.getByRole("link", { name: /iPhone 14/ })).toBeVisible();
+  await expect(similar).not.toContainText("MacBook"); // khác loại máy
+  await expect(page.getByRole("link", { name: /Đặt giữ máy/ })).toHaveCount(1);
 });
 
 test("slug sai chuyển về đúng URL; máy đã bán hiện thông báo", async ({ page }) => {
@@ -193,6 +229,20 @@ test("chủ đổi thông tin cửa hàng → website cập nhật ngay", async 
   await page.goto("/");
   await expect(page.getByRole("banner").getByRole("link", { name: "Táo Xanh Store" })).toBeVisible();
   await expect(page.getByRole("contentinfo")).toContainText("0912345678");
+  // Chưa nhập địa chỉ thật → không có mục bản đồ.
+  await expect(page.getByRole("region", { name: "Ghé cửa hàng" })).toHaveCount(0);
+});
+
+test("đã nhập địa chỉ → trang chủ có mục Ghé cửa hàng: chỉ đường + bản đồ nhúng", async ({ page }) => {
+  await saveShopInfo(testDb, OWNER, { address: "12 Lê Lợi, Quận 1, TP.HCM" });
+  await clearShopCache(page);
+  await page.goto("/");
+  const visit = page.getByRole("region", { name: "Ghé cửa hàng" });
+  await expect(visit).toContainText("12 Lê Lợi, Quận 1, TP.HCM");
+  await expect(visit.getByRole("link", { name: "Chỉ đường" })).toHaveAttribute("href", /google\.com\/maps\/search\/\?api=1&query=12%20L/);
+  const map = visit.locator('iframe[title="Bản đồ đường tới cửa hàng"]');
+  await expect(map).toHaveAttribute("src", /^https:\/\/www\.google\.com\/maps\?q=12%20L.*&output=embed$/);
+  await expect(map).toHaveAttribute("loading", "lazy");
 });
 
 test("chia sẻ: og:image là thẻ ảnh ghép; nút Chia sẻ dùng Web Share, máy tính thì có Facebook + chép link", async ({ page, context }) => {

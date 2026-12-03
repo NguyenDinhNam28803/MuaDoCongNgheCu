@@ -10,6 +10,14 @@ export const ACCESSORY_GROUP_LABEL: Record<AccessoryGroup, string> = {
   other: "Khác",
 };
 
+/** Ảnh minh họa theo nhóm (SVG tĩnh trong public/accessories) — phụ kiện không cần ảnh thật từng món. */
+export const ACCESSORY_GROUP_IMAGE: Record<AccessoryGroup, string> = {
+  protect: "/accessories/protect.svg",
+  charge: "/accessories/charge.svg",
+  audio: "/accessories/audio.svg",
+  other: "/accessories/other.svg",
+};
+
 const KEYWORDS: [Exclude<AccessoryGroup, "other">, string[]][] = [
   ["protect", ["op", "cuong luc", "dan", "bao da", "kinh"]],
   ["charge", ["sac", "cap", "cu sac", "adapter", "pin du phong", "usb"]],

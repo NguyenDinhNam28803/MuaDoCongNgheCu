@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
 import { Suspense } from "react";
-import { AlertTriangle, CalendarCheck, Check, ChevronDown, MessageCircle, Phone } from "lucide-react";
+import { AlertTriangle, CalendarCheck, Check, ChevronDown, MessageCircle, Phone, ShieldCheck } from "lucide-react";
 import { VerifiedStamp } from "@/components/brand/logo";
+import { DeviceGallery } from "@/components/shop/device-gallery";
 import { ShareButton } from "@/components/shop/share-button";
 import { conditionBadges, DeviceGrid, deviceHref, PhotoPlaceholder } from "@/components/shop/device-card";
 import { buttonVariants } from "@/components/ui/button";
@@ -70,8 +71,9 @@ async function DeviceView({ params }: { params: PageProps<"/may/[slug]">["params
   if (!d) notFound();
   if (slug !== `${d.slug}-${d.id}`) permanentRedirect(deviceHref(d));
 
+  // Máy tương tự: gợi ý thay thế khi máy đã bán, và để so sánh khi máy còn bán (cùng cache "devices").
+  const similar = await similarDevices(d.category, d.id);
   if (d.status === "sold") {
-    const similar = await similarDevices(d.category, d.id);
     return (
       <div className="flex flex-col gap-5">
         <h1 className="text-2xl font-extrabold">Máy đã bán</h1>
@@ -96,28 +98,18 @@ async function DeviceView({ params }: { params: PageProps<"/may/[slug]">["params
     <div className="flex flex-col gap-10 pb-24 lg:pb-0">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd(d, shop.name)) }} />
 
-      <article className="flex flex-col gap-8 lg:grid lg:grid-cols-2 lg:items-start">
-        <section aria-label="Ảnh thật của máy" className="flex flex-col gap-2">
+      {/* Điện thoại: ảnh → giá & nút → hộ chiếu. Màn rộng: cột trái ảnh + hộ chiếu, cột phải khối giá dính khi cuộn. */}
+      <article className="flex flex-col gap-8 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] lg:items-start lg:gap-x-10">
+        <section aria-label="Ảnh thật của máy" className="flex flex-col gap-2 lg:col-start-1 lg:row-start-1">
           {d.photos.length === 0 ? (
             <PhotoPlaceholder className="aspect-square rounded-3xl border" />
           ) : (
-            <div className="-mx-4 flex snap-x snap-mandatory gap-2.5 overflow-x-auto px-4 lg:mx-0 lg:grid lg:grid-cols-2 lg:px-0">
-              {d.photos.map((src, i) => (
-                // eslint-disable-next-line @next/next/no-img-element -- ảnh thật từ kho R2/S3
-                <img
-                  key={src}
-                  src={src}
-                  alt={`Ảnh thật ${i + 1} của ${d.productName}`}
-                  loading={i === 0 ? "eager" : "lazy"}
-                  className={`aspect-square w-4/5 shrink-0 snap-center rounded-3xl border object-cover lg:w-full ${i === 0 ? "lg:col-span-2" : ""}`}
-                />
-              ))}
-            </div>
+            <DeviceGallery photos={d.photos} thumbs={d.photoThumbs} name={d.productName} />
           )}
           <p className="text-[13px] text-muted-foreground">Ảnh chụp chính chiếc máy này tại cửa hàng, không dùng ảnh mạng.</p>
         </section>
 
-        <div className="flex flex-col gap-5">
+        <div className="flex flex-col gap-5 lg:sticky lg:top-24 lg:col-start-2 lg:row-span-2 lg:row-start-1">
           <div className="flex flex-col gap-2.5">
             <h1 className="text-3xl font-extrabold leading-tight tracking-tight">
               {d.productName} <span className="font-medium text-muted-foreground">{d.variantLabel}</span>
@@ -134,6 +126,25 @@ async function DeviceView({ params }: { params: PageProps<"/may/[slug]">["params
               {d.regionCode && <span className="rounded-full bg-muted px-3 py-1 font-mono text-[13px]">{d.regionCode}</span>}
             </div>
             <p className="pt-1 text-3xl font-extrabold text-brand">{formatVnd(d.listPrice)}</p>
+            {d.report && (
+              <a
+                href="#passport"
+                className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl bg-brand-soft px-3.5 py-2.5 text-sm text-brand-ink hover:underline"
+              >
+                <ShieldCheck className="size-4 shrink-0" aria-hidden />
+                <span className="font-semibold">Đã kiểm định</span>
+                {d.grade && <span>· Hạng {d.grade}</span>}
+                {d.batteryPct !== null && d.condition === "USED" && <span>· Pin {d.batteryPct}%</span>}
+                {applicable > 0 && (
+                  <span>
+                    · {passed}/{applicable} mục đạt
+                  </span>
+                )}
+                <span className={issues.length > 0 ? "font-semibold text-warn-ink" : ""}>
+                  · {issues.length > 0 ? `${issues.length} lỗi ghi rõ` : "không lỗi"}
+                </span>
+              </a>
+            )}
             {d.status === "available" && (
               <Link href={`/dat-hang/${d.id}`} className={buttonVariants({ className: "mt-1 h-12 gap-2 rounded-xl bg-brand text-base text-white hover:bg-brand/90" })}>
                 <CalendarCheck className="size-4" aria-hidden /> Đặt giữ máy — trả tiền khi nhận
@@ -147,7 +158,13 @@ async function DeviceView({ params }: { params: PageProps<"/may/[slug]">["params
           </div>
 
           <div className="fixed inset-x-0 bottom-0 z-20 flex gap-2.5 border-t bg-surface p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:static lg:border-0 lg:bg-transparent lg:p-0">
-            <a href={`tel:${shop.phone}`} className={buttonVariants({ className: "h-13 flex-1 gap-2 rounded-xl text-base" })}>
+            <a
+              href={`tel:${shop.phone}`}
+              className={buttonVariants({
+                // Điện thoại: nút chính của thanh dính đáy. Màn rộng: nút phụ, nhường "Đặt giữ máy" làm nút chính.
+                className: "h-13 flex-1 gap-2 rounded-xl text-base lg:h-11 lg:border lg:border-ink lg:bg-transparent lg:text-foreground lg:hover:bg-muted",
+              })}
+            >
               <Phone className="size-4" aria-hidden />
               {/* Thanh dính đáy trên điện thoại: nhãn ngắn để hai nút không bị cắt chữ */}
               <span className="lg:hidden">Gọi ngay</span>
@@ -157,14 +174,16 @@ async function DeviceView({ params }: { params: PageProps<"/may/[slug]">["params
               href={`https://zalo.me/${shop.zalo}`}
               target="_blank"
               rel="noopener noreferrer"
-              className={buttonVariants({ variant: "outline", className: "h-13 flex-1 gap-2 rounded-xl border-ink text-base" })}
+              className={buttonVariants({ variant: "outline", className: "h-13 flex-1 gap-2 rounded-xl border-ink text-base lg:h-11" })}
             >
               <MessageCircle className="size-4" aria-hidden />
               <span className="lg:hidden">Zalo · mã {code}</span>
               <span className="hidden lg:inline">Nhắn Zalo (báo mã {code})</span>
             </a>
           </div>
+        </div>
 
+        <div className="flex flex-col gap-5 lg:col-start-1 lg:row-start-2">
           <section aria-labelledby="passport" className="flex flex-col gap-4 rounded-3xl border bg-card p-5 sm:p-6">
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -256,6 +275,15 @@ async function DeviceView({ params }: { params: PageProps<"/may/[slug]">["params
           </Link>
         </div>
       </article>
+
+      {similar.length > 0 && (
+        <section aria-labelledby="similar" className="flex flex-col gap-4">
+          <h2 id="similar" className="text-2xl font-extrabold tracking-tight">
+            Máy tương tự
+          </h2>
+          <DeviceGrid items={similar} />
+        </section>
+      )}
     </div>
   );
 }

@@ -116,8 +116,24 @@ describe("getPublicOrder", () => {
     expect(pub).toMatchObject({ code: r.code, status: "PENDING", delivery: "PICKUP", totalAmount: 9_000_000n });
     expect(Object.keys(pub!)).not.toContain("id");
     expect(JSON.stringify(pub, (_, v) => (typeof v === "bigint" ? String(v) : v))).not.toContain("490154203237518");
+    expect(pub?.lines[0].photoUrl).toBeNull(); // máy chưa có biên bản kèm ảnh
     expect(await getPublicOrder(db, "x")).toBeNull();
     expect(await getPublicOrder(db, r.accessToken.slice(0, -1) + "A")).toBeNull();
+  });
+
+  it("shows the first photo of the report snapshotted at order time (480px when available)", async () => {
+    const d = await listed("490154203237518");
+    const key = `devices/2026/11/${"a".repeat(24)}.webp`;
+    await db.inspectionReport.create({
+      data: { deviceId: d.id, inspectorId: staff.id, templateVersion: 1, checklist: [], photoKeys: [key], hasThumbs: true, accountLocked: false, dataWiped: true, passed: true },
+    });
+    const r = await createOnlineOrder(
+      db,
+      { deviceId: d.id, customerName: "Khách", customerPhone: "0987654321", delivery: "PICKUP", paymentMethod: "COD" },
+      { now: NOW },
+    );
+    const pub = await getPublicOrder(db, r.accessToken);
+    expect(pub?.lines[0].photoUrl).toMatch(/\/devices\/2026\/11\/a{24}_480\.webp$/);
   });
 });
 
