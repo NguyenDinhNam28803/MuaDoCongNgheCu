@@ -1,0 +1,31 @@
+# Kho ảnh SeaweedFS cho job test (DB, E2E): cùng image và tham số với docker-compose.yml.
+# Service container của Actions không nhận `command` riêng → chạy bằng docker run, đợi cổng S3, rồi tạo bucket.
+# Cần pnpm install trước (bước tạo bucket chạy `pnpm storage:init` trong client/) và các biến S3_* ở cấp workflow.
+name: Khởi động kho ảnh SeaweedFS
+description: Chạy SeaweedFS S3 ở cổng 8333 và tạo bucket ảnh
+
+runs:
+  using: composite
+  steps:
+    - name: Khởi động kho ảnh SeaweedFS
+      shell: bash
+      run: |
+        docker run -d --name muaban-storage -p 8333:8333 \
+          -v "$GITHUB_WORKSPACE/docker/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro" \
+          chrislusf/seaweedfs:3.97 server -dir=/data -ip=localhost -ip.bind=0.0.0.0 \
+          -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json -s3.allowedOrigins='*'
+        for i in $(seq 1 60); do
+          curl -s -o /dev/null http://localhost:8333/ && exit 0
+          sleep 2
+        done
+        docker logs muaban-storage
+        exit 1
+    - name: Tạo bucket ảnh
+      shell: bash
+      working-directory: client
+      run: |
+        for i in $(seq 1 10); do
+          pnpm storage:init && exit 0
+          sleep 3
+        done
+        exit 1

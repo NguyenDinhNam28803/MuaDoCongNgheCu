@@ -200,7 +200,9 @@ Vi phạm những quy tắc dưới đây là lỗi nghiêm trọng khi review:
 
   rồi chạy `pnpm exec playwright test -c playwright.local.config.ts`.
 
-**Trước khi push:** `pnpm test && pnpm typecheck && pnpm lint`, và `pnpm test:db` nếu đụng `src/server/**` hoặc schema.
+**Trước khi push:** `pnpm test && pnpm typecheck && pnpm lint`, và `pnpm test:db` nếu đụng `src/server/**` hoặc schema; chạy `pnpm test:e2e` (hoặc spec liên quan) nếu đổi giao diện / chữ trên trang.
+
+**CI** (`.github/workflows/ci.yml`) chạy cả ba tầng trên mỗi push và PR, song song: lint + typecheck + unit; test DB; E2E (Chrome khổ Pixel 7, Postgres 17 + SeaweedFS khởi động bằng `.github/actions/start-storage`). Khi `CI=true`, Playwright chạy lại test lỗi 1 lần và ghi trace ở lần chạy lại; test qua ở lần 2 bị đánh dấu *flaky* — vẫn phải sửa. Job E2E đỏ: mở lần chạy trên tab Actions → tải artifact **playwright-report** (giữ 7 ngày) → giải nén, mở `playwright-report/index.html`, hoặc xem trace: `pnpm exec playwright show-trace test-results/<test>/trace.zip`. Muốn chặn merge khi E2E đỏ: chủ repo bật job "Test E2E (Playwright)" là *required check* trong Settings → Branches.
 
 ## 6. Thay đổi schema
 

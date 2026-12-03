@@ -73,5 +73,5 @@ thì server **dừng ngay** và log ghi rõ tên biến thiếu (không bao gi�
 ## 7. CI
 
 `.github/workflows/ci.yml`: lint + typecheck + unit test, và test tích hợp DB trên `postgres:17` kèm kho ảnh SeaweedFS
-(chạy bằng `docker run`, cùng image với `docker-compose.yml`). E2E (Playwright) chưa chạy trong CI — chạy tay theo
-`docs/ONBOARDING.md` trước khi merge.
+(chạy bằng `docker run`, cùng image với `docker-compose.yml`, qua `.github/actions/start-storage`), và E2E Playwright
+trên cùng hạ tầng. Cách đọc báo cáo khi E2E đỏ: `docs/ONBOARDING.md` §5.
