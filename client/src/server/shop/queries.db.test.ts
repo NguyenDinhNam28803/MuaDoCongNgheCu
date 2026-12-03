@@ -34,7 +34,7 @@ async function variant(name: string, category: "PHONE" | "LAPTOP" | "ACCESSORY",
   return p.variants[0].id;
 }
 
-async function listed(variantId: string, over: Record<string, unknown> = {}, photos = [photo(1), photo(2)]) {
+async function listed(variantId: string, over: Record<string, unknown> = {}, photos = [photo(1), photo(2)], hasThumbs = false) {
   const d = await db.device.create({
     data: {
       variantId,
@@ -56,6 +56,7 @@ async function listed(variantId: string, over: Record<string, unknown> = {}, pho
       templateVersion: 1,
       checklist: [{ key: "power", label: "Lên nguồn", result: "ok" }],
       photoKeys: photos,
+      hasThumbs,
       replacedParts: ["Pin"],
       accountLocked: false,
       dataWiped: true,
@@ -181,10 +182,17 @@ describe("getPublicDevice", () => {
     const p = await getPublicDevice(db, d.id, NOW);
     expect(p).toMatchObject({ status: "available", regionCode: "VN/A", isRefurbished: true, brand: "Apple" });
     expect(p?.photos).toEqual([photo(1), photo(2)].map((k) => `http://localhost:8333/muaban-public/${k}`));
+    expect(p?.photoThumbs).toEqual([null, null]); // báo cáo không có bản thu nhỏ
     expect(p?.report?.replacedParts).toEqual(["Pin"]);
     expect(p?.report?.checklist).toEqual([{ key: "power", label: "Lên nguồn", result: "ok" }]);
     for (const key of SENSITIVE) expect(p).not.toHaveProperty(key);
     expect(p?.report).not.toHaveProperty("inspectorId");
+  });
+
+  it("gives 480px thumbnails in photo order when the report has them", async () => {
+    const d = await listed(iphone, {}, [photo(1), photo(2)], true);
+    const p = await getPublicDevice(db, d.id, NOW);
+    expect(p?.photoThumbs).toEqual([photo(1), photo(2)].map((k) => `http://localhost:8333/muaban-public/${k.replace(".webp", "_480.webp")}`));
   });
 
   it("reports reserved and sold states", async () => {

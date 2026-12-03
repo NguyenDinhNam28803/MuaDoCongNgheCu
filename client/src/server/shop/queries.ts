@@ -34,6 +34,8 @@ export type PublicDeviceDetail = PublicDeviceCard & {
   brand: string;
   regionCode: string | null;
   photos: string[];
+  /** Bản 480px cùng thứ tự với `photos`; null khi báo cáo cũ không có bản thu nhỏ. */
+  photoThumbs: (string | null)[];
   report: { createdAt: Date; templateVersion: number; checklist: ChecklistResult[]; replacedParts: string[] } | null;
 };
 
@@ -180,6 +182,7 @@ export async function getPublicDevice(db: Db, deviceId: string, now: Date = new 
     brand: row.variant.product.brand,
     regionCode: row.regionCode,
     photos: (report?.photoKeys ?? []).map(publicUrl),
+    photoThumbs: (report?.photoKeys ?? []).map((k) => (report.hasThumbs ? publicUrl(thumbKeyOf(k)) : null)),
     report: report
       ? {
           createdAt: report.createdAt,
