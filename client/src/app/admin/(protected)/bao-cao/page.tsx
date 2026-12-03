@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Download } from "lucide-react";
+import { PageHeader, Panel } from "@/components/admin/ui";
 import { buttonVariants } from "@/components/ui/button";
 import { requirePermission } from "@/lib/auth/dal";
 import { STATUS_LABEL, shortId } from "@/lib/device-labels";
@@ -14,18 +15,38 @@ export const metadata: Metadata = { title: "Báo cáo" };
 
 const monthLabel = (m: string) => `${m.slice(5)}/${m.slice(0, 4)}`;
 
-function delta(cur: bigint, prev: bigint): string | null {
-  if (prev === 0n) return null;
+function delta(cur: bigint, prev: bigint | undefined): { text: string; down: boolean } | null {
+  if (prev === undefined || prev === 0n) return null;
   const pct = Number(((cur - prev) * 1000n) / (prev < 0n ? -prev : prev)) / 10;
-  return `${pct >= 0 ? "▲" : "▼"} ${Math.abs(pct).toLocaleString("vi-VN")}% so tháng trước`;
+  return { text: `${pct >= 0 ? "▲" : "▼"} ${Math.abs(pct).toLocaleString("vi-VN")}% so tháng trước`, down: pct < 0 };
 }
 
-function Card({ label, value, sub, tone }: { label: string; value: string; sub?: string | null; tone?: "bad" }) {
+/** Rút gọn tiền cho nhãn biểu đồ: 262,4 tr. */
+function short(v: bigint): string {
+  return `${(Number(v / 100_000n) / 10).toLocaleString("vi-VN")} tr`;
+}
+
+function Card({
+  label,
+  value,
+  sub,
+  tone,
+}: {
+  label: string;
+  value: string;
+  sub?: { text: string; down?: boolean } | string | null;
+  tone?: "bad" | "hero";
+}) {
+  const hero = tone === "hero";
+  const subText = typeof sub === "string" ? sub : sub?.text;
+  const subDown = typeof sub === "object" && sub?.down;
   return (
-    <div className="flex flex-col gap-0.5 rounded-2xl border bg-card p-3.5">
-      <span className="text-xs text-muted-foreground">{label}</span>
-      <span className={`font-mono text-lg font-extrabold ${tone === "bad" ? "text-destructive" : ""}`}>{value}</span>
-      {sub && <span className="text-xs text-muted-foreground">{sub}</span>}
+    <div className={`flex flex-col gap-1.5 rounded-2xl border p-4 md:px-5 ${hero ? "border-ink bg-ink text-white" : "bg-card"}`}>
+      <span className={`text-[13px] ${hero ? "text-[#c9d1d9]" : "text-muted-foreground"}`}>{label}</span>
+      <span className={`font-mono text-xl font-bold md:text-2xl ${tone === "bad" ? "text-destructive" : hero ? "text-brand-bright" : ""}`}>{value}</span>
+      {subText && (
+        <span className={`text-xs ${hero ? "text-[#c9d1d9]" : subDown ? "font-semibold text-warn-ink" : "text-muted-foreground"}`}>{subText}</span>
+      )}
     </div>
   );
 }
@@ -43,144 +64,258 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/ba
     soldDevicesInMonth(prisma, user, month),
     stockSummary(prisma, user, shop.staleDays, now),
   ]);
-  const [cur, prev] = months;
+  // months[0] là tháng hiện tại, càng về sau càng cũ.
+  const idx = Math.max(0, months.findIndex((m) => m.month === month));
+  const sel = months[idx];
+  const prev = months[idx + 1];
   const csvFrom = months[months.length - 1].month;
+  const chart = [...months].reverse();
+  const max = chart.reduce((m, x) => (x.deviceRevenue > m ? x.deviceRevenue : m), 1n);
 
   return (
-    <div className="flex max-w-4xl flex-col gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">Báo cáo</h1>
-        <a
-          href={`/admin/bao-cao/so-doanh-thu?tu=${month}&den=${month}`}
-          className={buttonVariants({ variant: "outline", className: "h-11 gap-2" })}
-          download
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        eyebrow="Quản lý / Báo cáo"
+        title="Báo cáo"
+        description="Chỉ chủ cửa hàng xem được. Doanh thu tính theo ngày hoàn tất đơn (giờ Việt Nam)."
+        actions={
+          <>
+            <form method="get" className="flex items-center gap-2">
+              <label htmlFor="thang" className="text-[13px] text-muted-foreground">
+                Tháng
+              </label>
+              <select id="thang" name="thang" defaultValue={sel.month} className="h-11 rounded-xl border bg-card px-3 font-mono text-sm">
+                {months.map((m) => (
+                  <option key={m.month} value={m.month}>
+                    {monthLabel(m.month)}
+                  </option>
+                ))}
+              </select>
+              <button type="submit" className={buttonVariants({ variant: "outline", className: "h-11 rounded-xl px-3" })}>
+                Xem
+              </button>
+            </form>
+            <a
+              href={`/admin/bao-cao/so-doanh-thu?tu=${month}&den=${month}`}
+              className={buttonVariants({ variant: "outline", className: "h-11 gap-2 rounded-xl px-4" })}
+              download
+            >
+              <Download className="size-4" aria-hidden /> Sổ doanh thu {monthLabel(month)} (CSV)
+            </a>
+          </>
+        }
+      />
+
+      <section aria-labelledby="month-h" className="flex flex-col gap-2.5">
+        <h2 id="month-h" className="text-base font-extrabold">
+          Tháng {monthLabel(sel.month)}
+          {sel.month === current && <span className="ml-2 text-sm font-medium text-muted-foreground">(đang diễn ra)</span>}
+        </h2>
+        <div className="grid grid-cols-2 gap-2.5 md:gap-3.5 lg:grid-cols-4">
+          <Card label="Doanh thu máy" value={formatVnd(sel.deviceRevenue)} sub={delta(sel.deviceRevenue, prev?.deviceRevenue)} />
+          <Card
+            label="Lãi gộp máy"
+            value={formatVnd(sel.grossProfit)}
+            sub={delta(sel.grossProfit, prev?.grossProfit)}
+            tone={sel.grossProfit < 0n ? "bad" : "hero"}
+          />
+          <Card label="Máy đã bán" value={String(sel.devicesSold)} sub={prev ? `Tháng trước: ${prev.devicesSold}` : null} />
+          <Card label="Doanh thu phụ kiện" value={formatVnd(sel.accessoryRevenue)} sub="Chưa tính lãi (chưa có giá vốn)" />
+        </div>
+      </section>
+
+      <Panel
+        aria-labelledby="chart-h"
+        title={<span id="chart-h">Doanh thu máy · 12 tháng</span>}
+        description="Rê chuột lên cột để xem số, bấm để xem tháng đó. Bảng số đầy đủ ở cuối trang."
+        bodyClassName="px-4 pb-4 md:px-5 md:pb-5"
+      >
+        <div className="flex gap-3">
+          <div aria-hidden className="flex h-52 flex-col justify-between text-right font-mono text-[11px] text-muted-foreground">
+            <span>{short(max)}</span>
+            <span>{short(max / 2n)}</span>
+            <span>0</span>
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="relative h-52">
+              <div aria-hidden className="absolute inset-0 flex flex-col justify-between">
+                <span className="border-t border-muted" />
+                <span className="border-t border-muted" />
+                <span className="border-t border-[#9aa5b1]" />
+              </div>
+              <ul aria-label="Doanh thu máy theo tháng" className="relative flex h-full items-end gap-1">
+                {chart.map((m) => {
+                  const pct = Number((m.deviceRevenue * 1000n) / max) / 10;
+                  const isSel = m.month === sel.month;
+                  const tip = `${monthLabel(m.month)} · ${formatVnd(m.deviceRevenue)}${m.month === current ? " (đang diễn ra)" : ""}`;
+                  return (
+                    <li key={m.month} className="flex h-full min-w-0 flex-1">
+                      <Link
+                        href={`/admin/bao-cao?thang=${m.month}`}
+                        aria-label={tip}
+                        aria-current={isSel ? "true" : undefined}
+                        className="group relative flex h-full w-full flex-col items-center justify-end"
+                      >
+                        <span className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1.5 hidden -translate-x-1/2 rounded-lg bg-ink px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap text-white group-hover:block group-focus-visible:block">
+                          {tip}
+                        </span>
+                        {isSel && <span className="mb-1 font-mono text-[11px] font-bold whitespace-nowrap">{short(m.deviceRevenue)}</span>}
+                        <span
+                          className={`block w-[70%] max-w-11 rounded-t-[4px] group-hover:brightness-90 ${
+                            isSel ? "bg-brand-ink" : m.month === current ? "bg-[#a8dcc1]" : "bg-brand"
+                          }`}
+                          style={{ height: `${Math.max(pct, m.deviceRevenue > 0n ? 1 : 0)}%` }}
+                        />
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+            <div aria-hidden className="mt-2 flex gap-1">
+              {chart.map((m) => (
+                <span
+                  key={m.month}
+                  className={`min-w-0 flex-1 text-center font-mono text-[11px] ${m.month === sel.month ? "font-bold" : "text-muted-foreground"}`}
+                >
+                  T{Number(m.month.slice(5))}
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
+      </Panel>
+
+      <div className="flex flex-wrap items-start gap-5">
+        <Panel
+          aria-labelledby="sold-h"
+          title={<span id="sold-h">Lãi từng máy — tháng {monthLabel(month)}</span>}
+          description={sold.length ? `${sold.length} máy · bấm để mở đơn.` : undefined}
+          className="min-w-0 flex-[1_1_420px]"
         >
-          <Download className="size-4" aria-hidden /> Sổ doanh thu {monthLabel(month)} (CSV)
-        </a>
+          {truncated && (
+            <p role="status" className="border-t px-5 py-3 text-sm font-semibold text-warn">
+              Tháng này bán quá {SOLD_ROWS_CAP.toLocaleString("vi-VN")} máy — danh sách chỉ gồm {SOLD_ROWS_CAP.toLocaleString("vi-VN")} máy đầu
+              tháng. Tải sổ doanh thu CSV để xem đủ.
+            </p>
+          )}
+          {sold.length === 0 ? (
+            <p className="border-t px-5 py-4 text-sm text-muted-foreground">Chưa bán máy nào trong tháng.</p>
+          ) : (
+            <ul className="flex flex-col divide-y border-t" aria-label="Máy đã bán trong tháng">
+              {sold.map((r) => (
+                <li key={`${r.orderId}-${r.deviceId}`}>
+                  <Link href={`/admin/don-hang/${r.orderId}`} className="flex justify-between gap-3 px-4 py-3 text-sm hover:bg-[#f8faf9] md:px-5">
+                    <span className="flex min-w-0 flex-col">
+                      <span className="font-semibold">{r.name}</span>
+                      <span className="text-xs text-muted-foreground">
+                        <span className="font-mono">{r.orderCode}</span> · {formatDate(r.soldAt)} · {r.daysInStock} ngày trong kho
+                      </span>
+                    </span>
+                    <span className="flex flex-col items-end">
+                      <span className="font-mono">{formatVnd(r.salePrice)}</span>
+                      <span className={`font-mono text-xs font-bold ${r.profit < 0n ? "text-destructive" : "text-brand-ink"}`}>
+                        Lãi {formatVnd(r.profit)}
+                      </span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
+
+        <Panel
+          aria-labelledby="stock-h"
+          title={<span id="stock-h">Kho hiện tại</span>}
+          description="Tiền đang nằm trong kho và máy cần đẩy."
+          className="min-w-0 flex-[1_1_380px]"
+        >
+          <div className="grid grid-cols-2 gap-px border-y bg-muted">
+            <div className="bg-card px-4 py-3.5 md:px-5">
+              <span className="text-xs text-muted-foreground">Máy trong kho</span>
+              <span className="block font-mono text-lg font-bold">{stock.devices}</span>
+            </div>
+            <div className="bg-card px-4 py-3.5 md:px-5">
+              <span className="text-xs text-muted-foreground">Tiền vốn nằm trong kho</span>
+              <span className="block font-mono text-lg font-bold">{formatVnd(stock.capital)}</span>
+            </div>
+            <div className="bg-card px-4 py-3.5 md:px-5">
+              <span className="text-xs text-muted-foreground">Giá trị niêm yết</span>
+              <span className="block font-mono text-lg font-bold">{formatVnd(stock.listedValue)}</span>
+            </div>
+            <div className={`px-4 py-3.5 md:px-5 ${stock.stale.length ? "bg-[#fffaf3] text-warn-ink" : "bg-card"}`}>
+              <span className="text-xs font-semibold">Tồn quá {shop.staleDays} ngày</span>
+              <span className={`block font-mono text-lg font-bold ${stock.stale.length ? "" : "text-foreground"}`}>{stock.stale.length}</span>
+            </div>
+          </div>
+          {stock.stale.length > 0 && (
+            <ul className="flex flex-col divide-y" aria-label="Máy tồn lâu">
+              {stock.stale.slice(0, 30).map((d) => (
+                <li key={d.id}>
+                  <Link href={`/admin/kho/${d.id}`} className="flex justify-between gap-3 px-4 py-3 text-sm hover:bg-[#f8faf9] md:px-5">
+                    <span className="flex min-w-0 flex-col">
+                      <span className="font-semibold">{d.name}</span>
+                      <span className="text-xs text-muted-foreground">
+                        <span className="font-mono">{shortId(d.imei, d.serial)}</span> · {STATUS_LABEL[d.status]} · vốn {formatVnd(d.cost)}
+                      </span>
+                    </span>
+                    <span className="flex flex-col items-end gap-0.5">
+                      <span className="font-mono">{formatVnd(d.listPrice)}</span>
+                      <span className="rounded-lg bg-warn-soft px-2 py-0.5 font-mono text-xs font-semibold text-warn-ink">{d.ageDays} ngày</span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
       </div>
 
-      <section aria-labelledby="month-h" className="flex flex-col gap-2">
-        <h2 id="month-h" className="text-base font-extrabold">
-          Tháng {monthLabel(cur.month)}
-        </h2>
-        <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-          <Card label="Doanh thu máy" value={formatVnd(cur.deviceRevenue)} sub={delta(cur.deviceRevenue, prev.deviceRevenue)} />
-          <Card label="Lãi gộp máy" value={formatVnd(cur.grossProfit)} sub={delta(cur.grossProfit, prev.grossProfit)} tone={cur.grossProfit < 0n ? "bad" : undefined} />
-          <Card label="Máy đã bán" value={String(cur.devicesSold)} sub={`Tháng trước: ${prev.devicesSold}`} />
-          <Card label="Doanh thu phụ kiện" value={formatVnd(cur.accessoryRevenue)} />
-        </div>
-      </section>
-
-      <section aria-labelledby="stock-h" className="flex flex-col gap-2">
-        <h2 id="stock-h" className="text-base font-extrabold">
-          Kho hiện tại
-        </h2>
-        <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-          <Card label="Máy trong kho" value={String(stock.devices)} />
-          <Card label="Tiền vốn nằm trong kho" value={formatVnd(stock.capital)} />
-          <Card label="Giá trị niêm yết" value={formatVnd(stock.listedValue)} />
-          <Card label={`Tồn quá ${shop.staleDays} ngày`} value={String(stock.stale.length)} tone={stock.stale.length ? "bad" : undefined} />
-        </div>
-        {stock.stale.length > 0 && (
-          <ul className="flex flex-col divide-y rounded-2xl border bg-card" aria-label="Máy tồn lâu">
-            {stock.stale.slice(0, 30).map((d) => (
-              <li key={d.id}>
-                <Link href={`/admin/kho/${d.id}`} className="flex justify-between gap-3 px-3.5 py-2.5 text-sm hover:bg-muted">
-                  <span className="flex flex-col">
-                    <span className="font-medium">{d.name}</span>
-                    <span className="text-xs text-muted-foreground">
-                      {shortId(d.imei, d.serial)} · {STATUS_LABEL[d.status]} · vốn {formatVnd(d.cost)}
-                    </span>
-                  </span>
-                  <span className="flex flex-col items-end">
-                    <span className="font-mono">{formatVnd(d.listPrice)}</span>
-                    <span className="text-xs font-semibold text-warn">{d.ageDays} ngày</span>
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section aria-labelledby="table-h" className="flex flex-col gap-2">
-        <h2 id="table-h" className="text-base font-extrabold">
-          12 tháng gần nhất
-        </h2>
-        <div className="-mx-4 overflow-x-auto px-4">
-          <table className="w-full min-w-[560px] text-sm">
+      <Panel
+        aria-labelledby="table-h"
+        title={<span id="table-h">12 tháng gần nhất</span>}
+        description="Bảng số của biểu đồ phía trên."
+        action={
+          <a href={`/admin/bao-cao/so-doanh-thu?tu=${csvFrom}&den=${current}`} className="text-sm font-semibold text-brand hover:text-brand-ink" download>
+            Tải sổ doanh thu 12 tháng (CSV)
+          </a>
+        }
+      >
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[640px] text-sm">
             <thead>
-              <tr className="border-b text-left text-xs text-muted-foreground">
-                <th className="py-2 font-medium">Tháng</th>
-                <th className="py-2 text-right font-medium">Máy bán</th>
-                <th className="py-2 text-right font-medium">Doanh thu máy</th>
-                <th className="py-2 text-right font-medium">Giá vốn</th>
-                <th className="py-2 text-right font-medium">Lãi gộp</th>
-                <th className="py-2 text-right font-medium">Phụ kiện</th>
+              <tr className="border-y bg-[#f8f9fb] text-left text-xs font-bold tracking-wide text-muted-foreground uppercase">
+                <th className="px-5 py-2.5">Tháng</th>
+                <th className="px-5 py-2.5 text-right">Máy bán</th>
+                <th className="px-5 py-2.5 text-right">Doanh thu máy</th>
+                <th className="px-5 py-2.5 text-right">Giá vốn</th>
+                <th className="px-5 py-2.5 text-right">Lãi gộp</th>
+                <th className="px-5 py-2.5 text-right">Phụ kiện</th>
               </tr>
             </thead>
             <tbody>
               {months.map((m) => (
-                <tr key={m.month} className={`border-b last:border-0 ${m.month === month ? "bg-brand-soft" : ""}`}>
-                  <td className="py-2">
-                    <Link href={`/admin/bao-cao?thang=${m.month}`} className="font-semibold underline-offset-2 hover:underline">
+                <tr key={m.month} className={`border-b last:border-0 ${m.month === month ? "bg-brand-soft" : "hover:bg-[#f8faf9]"}`}>
+                  <td className="px-5 py-2.5">
+                    <Link href={`/admin/bao-cao?thang=${m.month}`} className="font-mono font-bold underline-offset-2 hover:underline">
                       {monthLabel(m.month)}
                     </Link>
                   </td>
-                  <td className="py-2 text-right font-mono">{m.devicesSold}</td>
-                  <td className="py-2 text-right font-mono">{formatVnd(m.deviceRevenue)}</td>
-                  <td className="py-2 text-right font-mono">{formatVnd(m.deviceCost)}</td>
-                  <td className={`py-2 text-right font-mono font-semibold ${m.grossProfit < 0n ? "text-destructive" : ""}`}>{formatVnd(m.grossProfit)}</td>
-                  <td className="py-2 text-right font-mono">{formatVnd(m.accessoryRevenue)}</td>
+                  <td className="px-5 py-2.5 text-right font-mono">{m.devicesSold}</td>
+                  <td className="px-5 py-2.5 text-right font-mono">{formatVnd(m.deviceRevenue)}</td>
+                  <td className="px-5 py-2.5 text-right font-mono text-muted-foreground">{formatVnd(m.deviceCost)}</td>
+                  <td className={`px-5 py-2.5 text-right font-mono font-bold ${m.grossProfit < 0n ? "text-destructive" : ""}`}>{formatVnd(m.grossProfit)}</td>
+                  <td className="px-5 py-2.5 text-right font-mono">{formatVnd(m.accessoryRevenue)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        <p className="text-xs text-muted-foreground">
-          Doanh thu tính theo ngày hoàn tất đơn (giờ Việt Nam); máy khách trả không tính. Giá vốn = giá nhập + chi phí của đúng lần
-          nhập đã bán. Phụ kiện chưa có giá vốn nên không tính vào lãi.{" "}
-          <a href={`/admin/bao-cao/so-doanh-thu?tu=${csvFrom}&den=${cur.month}`} className="font-semibold underline" download>
-            Tải sổ doanh thu 12 tháng (CSV)
-          </a>
+        <p className="border-t px-5 py-3.5 text-xs text-muted-foreground">
+          Máy khách trả không tính. Giá vốn = giá nhập + chi phí của đúng lần nhập đã bán. Phụ kiện chưa có giá vốn nên không tính vào lãi.
         </p>
-      </section>
-
-      <section aria-labelledby="sold-h" className="flex flex-col gap-2">
-        <h2 id="sold-h" className="text-base font-extrabold">
-          Lãi từng máy — tháng {monthLabel(month)}
-        </h2>
-        {truncated && (
-          <p role="status" className="text-sm font-semibold text-warn">
-            Tháng này bán quá {SOLD_ROWS_CAP.toLocaleString("vi-VN")} máy — danh sách chỉ gồm {SOLD_ROWS_CAP.toLocaleString("vi-VN")} máy đầu
-            tháng. Tải sổ doanh thu CSV để xem đủ.
-          </p>
-        )}
-        {sold.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Chưa bán máy nào trong tháng.</p>
-        ) : (
-          <ul className="flex flex-col divide-y rounded-2xl border bg-card" aria-label="Máy đã bán trong tháng">
-            {sold.map((r) => (
-              <li key={`${r.orderId}-${r.deviceId}`}>
-                <Link href={`/admin/don-hang/${r.orderId}`} className="flex justify-between gap-3 px-3.5 py-2.5 text-sm hover:bg-muted">
-                  <span className="flex flex-col">
-                    <span className="font-medium">{r.name}</span>
-                    <span className="text-xs text-muted-foreground">
-                      {r.orderCode} · {formatDate(r.soldAt)} · {r.daysInStock} ngày trong kho
-                    </span>
-                  </span>
-                  <span className="flex flex-col items-end">
-                    <span className="font-mono">{formatVnd(r.salePrice)}</span>
-                    <span className={`font-mono text-xs font-semibold ${r.profit < 0n ? "text-destructive" : "text-brand-ink"}`}>
-                      Lãi {formatVnd(r.profit)}
-                    </span>
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      </Panel>
     </div>
   );
 }

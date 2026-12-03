@@ -3,7 +3,7 @@ import { createUser, resetDb, testDb as db, TEST_OWNER } from "../../../test/db"
 import type { SessionUser } from "../auth/session";
 import { ForbiddenError } from "../auth/permissions";
 import { createProduct, getProduct } from "../catalog/products";
-import { countDevicesByTab, getDeviceDetail, getIdDocViewUrl, listDevices } from "./queries";
+import { countDevicesByTab, countPipeline, countStaleListed, getDeviceDetail, getIdDocViewUrl, listDevices } from "./queries";
 
 beforeEach(resetDb);
 afterAll(() => db.$disconnect());
@@ -108,6 +108,14 @@ describe("listDevices", () => {
     expect((await listDevices(db, owner, { tab: "listed", q: "iphone 13" }, NOW)).total).toBe(1);
     expect((await listDevices(db, owner, { tab: "listed", q: "galaxy" }, NOW)).total).toBe(0);
   });
+
+  it("searches every status when no tab is given (quick search)", async () => {
+    await device({ status: "SOLD" });
+    await device({ status: "INTAKE", imei: "356938035643809" });
+    expect((await listDevices(db, owner, { tab: "listed", q: "7518" }, NOW)).total).toBe(0);
+    expect((await listDevices(db, owner, { q: "7518" }, NOW)).total).toBe(1);
+    expect((await listDevices(db, owner, { q: "iphone 13" }, NOW)).total).toBe(2);
+  });
 });
 
 describe("getDeviceDetail", () => {
@@ -177,5 +185,28 @@ describe("countDevicesByTab", () => {
     await device({ status: "INTAKE", imei: "356938035643809" });
     await device({ status: "RESERVED", reservedUntil: new Date(NOW.getTime() - 1000) });
     expect(await countDevicesByTab(db, NOW)).toEqual({ processing: 1, listed: 1, reserved: 0, sold: 0, rejected: 0 });
+  });
+});
+
+describe("countPipeline", () => {
+  it("counts each step; RETURNED joins new intake, an expired hold counts as listed", async () => {
+    await device({ status: "INTAKE", imei: "356938035643809" });
+    await device({ status: "RETURNED", imei: null, serial: "SN-RET-1" });
+    await device({ status: "INSPECTING", imei: null, serial: "SN-INS-1" });
+    await device({ status: "RESERVED", reservedUntil: new Date(NOW.getTime() - 1000) });
+    await device({ status: "RESERVED", imei: null, serial: "SN-RES-1", reservedUntil: new Date(NOW.getTime() + 60_000) });
+    await device({ status: "SOLD", imei: null, serial: "SN-SOLD-1" });
+    expect(await countPipeline(db, NOW)).toEqual({ intake: 2, inspecting: 1, refurbishing: 0, listed: 1, reserved: 1, sold: 1 });
+  });
+});
+
+describe("countStaleListed", () => {
+  it("counts listed devices older than staleDays, with the same age rule as the list", async () => {
+    await device({ listedAt: new Date(NOW.getTime() - 31 * DAY) }); // 31 ngày > 30 → tồn lâu
+    await device({ imei: "356938035643809", listedAt: new Date(NOW.getTime() - 30 * DAY) }); // đúng 30 ngày → chưa
+    await device({ imei: null, serial: "SN-OLD-SOLD", status: "SOLD", listedAt: new Date(NOW.getTime() - 90 * DAY) });
+    expect(await countStaleListed(db, 30, NOW)).toBe(1);
+    const ages = (await listDevices(db, owner, { tab: "listed" }, NOW)).items.map((d) => d.ageDays).sort();
+    expect(ages).toEqual([30, 31]);
   });
 });
