@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { CheckCircle2, Clock, XCircle } from "lucide-react";
+import { CheckCircle2, Clock, Phone, XCircle } from "lucide-react";
+import { CopyLinkButton } from "@/components/shop/copy-link-button";
+import { buttonVariants } from "@/components/ui/button";
 import { formatVnd } from "@/lib/money";
+import { currentStepKey, orderSteps, type OrderStep } from "@/lib/order-progress";
 import { PAYMENT_METHOD_LABEL, PAYMENT_STATUS_LABEL, formatDateTime } from "@/lib/order-labels";
 import { shopInfo } from "@/lib/shop-data";
 import { prisma } from "@/server/db";
@@ -37,15 +40,35 @@ async function CustomerOrder({ params }: { params: PageProps<"/don/[token]">["pa
   const qr = showPayment ? vietQrImageUrl(shop, o.totalAmount, o.code) : null;
   const s = STATUS_TEXT[o.status];
   const Icon = o.status === "CANCELLED" ? XCircle : o.status === "COMPLETED" ? CheckCircle2 : Clock;
+  const steps = orderSteps(o.status, o.paymentStatus);
+  const current = currentStepKey(steps);
+  const lead = o.lines.find((l) => l.photoUrl) ?? o.lines[0];
 
   return (
     <div className="mx-auto flex max-w-lg flex-col gap-5">
-      <div>
-        <p className="text-sm text-muted-foreground">Đơn hàng</p>
-        <h1 className="font-mono text-2xl font-extrabold" data-testid="order-code">
-          {o.code}
-        </h1>
+      <div className="flex items-center gap-3.5">
+        {lead?.photoUrl && (
+          // eslint-disable-next-line @next/next/no-img-element -- ảnh thật (bản 480px) của máy trong đơn
+          <img src={lead.photoUrl} alt="" width={72} height={72} className="size-18 shrink-0 rounded-2xl border object-cover" />
+        )}
+        <div className="min-w-0">
+          <p className="text-sm text-muted-foreground">Đơn hàng</p>
+          <h1 className="font-mono text-2xl font-extrabold" data-testid="order-code">
+            {o.code}
+          </h1>
+          {lead && (
+            <p className="truncate text-sm font-semibold">
+              {lead.name} {lead.variantLabel}
+            </p>
+          )}
+        </div>
       </div>
+
+      <ol aria-label="Tiến trình đơn" className="grid grid-flow-col auto-cols-fr gap-2">
+        {steps.map((st) => (
+          <Step key={st.key} step={st} current={st.key === current} />
+        ))}
+      </ol>
 
       <div className={`flex items-start gap-2.5 rounded-2xl p-4 ${s.tone}`} data-testid="order-status">
         <Icon className="mt-0.5 size-5 shrink-0" aria-hidden />
@@ -87,7 +110,7 @@ async function CustomerOrder({ params }: { params: PageProps<"/don/[token]">["pa
           </h2>
           {qr ? (
             // eslint-disable-next-line @next/next/no-img-element -- ảnh QR từ img.vietqr.io (có trong CSP)
-            <img src={qr} alt={`Mã VietQR chuyển ${formatVnd(o.totalAmount)}, nội dung ${o.code}`} width={270} height={320} className="rounded-xl border" />
+            <img src={qr} alt={`Mã VietQR chuyển ${formatVnd(o.totalAmount)}, nội dung ${o.code}`} width={300} height={356} className="w-full max-w-[300px] rounded-xl border" />
           ) : null}
           {bankConfigured(shop) ? (
             <dl className="w-full text-sm">
@@ -117,6 +140,13 @@ async function CustomerOrder({ params }: { params: PageProps<"/don/[token]">["pa
         </section>
       )}
 
+      <div className="grid grid-cols-2 gap-2">
+        <a href={`tel:${shop.phone}`} className={buttonVariants({ className: "h-11 gap-2 rounded-xl" })}>
+          <Phone className="size-4" aria-hidden /> Gọi cửa hàng
+        </a>
+        <CopyLinkButton label="Lưu link đơn" doneLabel="Đã chép link đơn" />
+      </div>
+
       <p className="text-sm text-muted-foreground">
         Lưu lại trang này để xem tình trạng đơn. Cần đổi lịch hoặc hủy, gọi{" "}
         <a href={`tel:${shop.phone}`} className="font-semibold text-foreground underline">
@@ -125,5 +155,30 @@ async function CustomerOrder({ params }: { params: PageProps<"/don/[token]">["pa
         hoặc Zalo {shop.zalo}.
       </p>
     </div>
+  );
+}
+
+const DOT: Record<OrderStep["state"], string> = {
+  done: "bg-brand text-white",
+  current: "bg-brand-soft text-brand-ink ring-2 ring-brand",
+  todo: "bg-muted text-muted-foreground",
+  cancelled: "bg-muted text-foreground ring-2 ring-muted-foreground",
+};
+
+function Step({ step, current }: { step: OrderStep; current: boolean }) {
+  const n = step.state === "done" ? "✓" : step.state === "cancelled" ? "✕" : "•";
+  return (
+    <li aria-current={current ? "step" : undefined} className="flex flex-col items-center gap-1.5 text-center">
+      <span className="flex w-full items-center" aria-hidden>
+        <span className={`h-0.5 flex-1 ${step.key === "placed" ? "bg-transparent" : step.state === "todo" ? "bg-border" : "bg-brand"}`} />
+        <span className={`flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-bold ${DOT[step.state]}`}>{n}</span>
+        <span className="h-0.5 flex-1 bg-transparent" />
+      </span>
+      <span className={`text-[13px] leading-tight ${current ? "font-bold" : "text-muted-foreground"}`}>
+        {step.label}
+        {step.state === "done" && <span className="sr-only"> (xong)</span>}
+      </span>
+      {step.note && <span className="text-xs leading-tight text-muted-foreground">{step.note}</span>}
+    </li>
   );
 }

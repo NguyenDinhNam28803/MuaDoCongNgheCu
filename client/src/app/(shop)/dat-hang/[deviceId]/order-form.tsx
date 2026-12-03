@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { valueOf } from "@/lib/form-values";
+import { holdText as readHold } from "@/lib/hold-text";
 import { placeOrderAction, type PlaceOrderState } from "./actions";
 
 export function OrderForm({ deviceId, holdMinutes, bankEnabled }: { deviceId: string; holdMinutes: number; bankEnabled: boolean }) {
@@ -16,7 +17,7 @@ export function OrderForm({ deviceId, holdMinutes, bankEnabled }: { deviceId: st
   const addressId = useId();
   const noteId = useId();
   const payment = valueOf(state.values, "paymentMethod") ?? "COD";
-  const holdText = holdMinutes % 60 === 0 ? `${holdMinutes / 60} giờ` : `${holdMinutes} phút`;
+  const holdText = readHold(holdMinutes);
 
   return (
     <form action={action} className="flex flex-col gap-4">

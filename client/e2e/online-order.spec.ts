@@ -37,6 +37,8 @@ async function placeOrder(page: Page, payment: "Trả khi nhận máy" | "Chuy�
   const deviceUrl = page.url();
   await page.getByRole("link", { name: /Đặt giữ máy/ }).click();
   await expect(page).toHaveURL(/\/dat-hang\//);
+  await expect(page.getByRole("complementary", { name: "Máy bạn đặt" })).toContainText("iPhone 13");
+  await expect(page.getByRole("region", { name: "Sau khi đặt" })).toContainText("Giữ máy 2 giờ");
   await page.getByLabel("Họ tên").fill("Trần Thị B");
   await page.getByLabel("Số điện thoại").fill("0987654321");
   await page.getByText(payment).click();
@@ -48,6 +50,10 @@ async function placeOrder(page: Page, payment: "Trả khi nhận máy" | "Chuy�
 test("khách đặt giữ máy + chuyển khoản → QR VietQR; máy hiện đang giữ; chủ xác nhận và hoàn tất", async ({ page }) => {
   const { orderUrl, deviceUrl } = await placeOrder(page, "Chuyển khoản (mã QR)");
   await expect(page.getByTestId("order-status")).toContainText("chờ cửa hàng gọi xác nhận");
+  const progress = page.getByRole("list", { name: "Tiến trình đơn" });
+  await expect(progress.getByRole("listitem")).toHaveCount(3);
+  await expect(progress.locator('[aria-current="step"]')).toContainText("Đã đặt");
+  await expect(page.getByRole("link", { name: "Gọi cửa hàng" })).toHaveAttribute("href", /^tel:/);
   const qr = page.getByRole("img", { name: /Mã VietQR/ });
   await expect(qr).toHaveAttribute("src", /^https:\/\/img\.vietqr\.io\/image\/970436-0123456789-compact2\.svg\?amount=9000000&addInfo=DH\d{8}/);
 
@@ -69,6 +75,7 @@ test("khách đặt giữ máy + chuyển khoản → QR VietQR; máy hiện đa
 
   await page.goto(orderUrl);
   await expect(page.getByTestId("order-status")).toContainText("Đã hoàn tất");
+  await expect(page.getByRole("list", { name: "Tiến trình đơn" }).locator('[aria-current="step"]')).toContainText("Hoàn tất");
   await expect(page.getByRole("img", { name: /Mã VietQR/ })).toHaveCount(0);
 });
 
@@ -86,6 +93,7 @@ test("chủ hủy đơn → máy về đang bán, khách thấy đơn đã hủy
 
   await page.goto(orderUrl);
   await expect(page.getByTestId("order-status")).toContainText("Khách không nghe máy");
+  await expect(page.getByRole("list", { name: "Tiến trình đơn" }).locator('[aria-current="step"]')).toContainText("Đã hủy");
   await page.goto(deviceUrl);
   await expect(page.getByRole("link", { name: /Đặt giữ máy/ })).toBeVisible();
 });
