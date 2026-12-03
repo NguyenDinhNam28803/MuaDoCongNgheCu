@@ -105,6 +105,34 @@ test("điện thoại: nút Lọc mở ngăn lọc, áp dụng thì lọc và đ
   await expect(sheet).toBeHidden();
 });
 
+test("phụ kiện: chip nhóm lọc theo tên, có nút hỏi Zalo", async ({ page }) => {
+  for (const [name, qty] of [
+    ["Củ sạc 20W", 12],
+    ["Kính cường lực iPhone 14", 2],
+  ] as const) {
+    await testDb.product.create({
+      data: {
+        slug: name.toLowerCase().replace(/\s+/g, "-"),
+        name,
+        brand: "OEM",
+        category: "ACCESSORY",
+        variants: { create: { sku: name, isSerialized: false, newPrice: 150_000n, stockQty: qty } },
+      },
+    });
+  }
+  await clearShopCache(page);
+
+  await page.goto("/phu-kien");
+  await expect(page.getByRole("heading", { name: "Phụ kiện cho máy của bạn" })).toBeVisible();
+  await expect(page.getByText("Chỉ còn 2")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Hỏi qua Zalo về Củ sạc 20W" })).toBeVisible();
+
+  await page.getByRole("navigation", { name: "Nhóm phụ kiện" }).getByRole("link", { name: /Ốp & cường lực/ }).click();
+  await expect(page).toHaveURL(/\/phu-kien\?nhom=protect$/);
+  await expect(page.getByText("Kính cường lực iPhone 14")).toBeVisible();
+  await expect(page.getByText("Củ sạc 20W")).toHaveCount(0);
+});
+
 test("trang máy hiện hộ chiếu, không lộ giá vốn hay IMEI", async ({ page }) => {
   await page.goto("/may");
   await page.getByRole("link", { name: /iPhone 13/ }).click();
