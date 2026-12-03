@@ -238,6 +238,14 @@ Task nhỏ phù hợp để làm quen (độc lập, có sẵn file):
 - Tra bảo hành theo SĐT: truy vấn `Warranty` theo `customerPhone` (đã có index) + trang nhỏ trong admin.
 - Giá vốn phụ kiện theo lô để báo cáo tính được lãi phụ kiện (`src/server/reports/queries.ts` đang chỉ báo doanh thu).
 
+Còn lại sau khi rà giao diện mới (PR #2), chưa làm:
+
+- **Màu viết cứng**: khoảng 34 mã hex (`#f8faf9`, `#fffaf3`, `#e9c9a3`…) trong `src/app/admin/**` và `src/components/admin/ui.tsx` → đổi sang token trong `src/app/globals.css` (đã có biến cho `.dark`) để đổi theme không phải sửa từng trang.
+- **`stockSummary` bằng SQL**: hiện tải toàn bộ máy trong kho + vòng + chi phí vào bộ nhớ mỗi lần mở Kho/Báo cáo (ổn với vài trăm máy). Khi kho lớn, chuyển sang `GROUP BY` trong SQL, giữ đúng điều kiện của `staleWhere` (`src/server/inventory/queries.ts`) — đã có test DB so khớp `countStale` với `stockSummary` để bắt lệch.
+- **Lọc con của tab "Chờ xử lý"**: ba bước Mới nhập / Kiểm định / Tân trang ở Tổng quan cùng mở `/admin/kho?tab=processing`; nên thêm `?step=` để mở đúng nhóm.
+
+Quy ước đã thống nhất: **tuổi kho** của máy = số ngày từ lúc vào kho của vòng hiện tại (`DeviceCycle.startedAt`), dùng chung cho Tổng quan, Kho và Báo cáo; `listedAt` chỉ là lần lên kệ, không đổi khi hủy đơn giữ máy. **Đơn chờ xác nhận** chỉ tính đơn PENDING còn hạn giữ (`countOrdersByStatus(...).pendingActive`); đơn quá hạn được cron hủy.
+
 ---
 
 # Phần 2 — Dành cho chủ shop / người vận hành

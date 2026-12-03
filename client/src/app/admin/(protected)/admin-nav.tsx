@@ -9,6 +9,7 @@ import {
   LogOut,
   MoreHorizontal,
   Package,
+  Search,
   SlidersHorizontal,
   SquarePlus,
   ShoppingCart,
@@ -27,7 +28,7 @@ export type AdminNavItem = {
   label: string;
   longLabel: string;
   group: NavGroup;
-  /** Số việc cần xử lý, chỉ hiện ở sidebar màn hình rộng. */
+  /** Số việc cần xử lý: sidebar màn rộng; trên điện thoại hiện ở thanh đáy / nút "Thêm". */
   badge?: { count: number; tone: "neutral" | "warn"; title: string };
 };
 
@@ -52,6 +53,20 @@ function isActive(pathname: string, href: string) {
 function initials(name: string) {
   const parts = name.trim().split(/\s+/);
   return ((parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : name.slice(0, 2)) || "?").toUpperCase();
+}
+
+function CountBadge({ badge, className = "" }: { badge: NonNullable<AdminNavItem["badge"]>; className?: string }) {
+  return (
+    <span
+      title={badge.title}
+      className={`rounded-full px-1.5 py-px font-mono text-[11px] leading-4 font-semibold ${
+        badge.tone === "warn" ? "bg-warn text-white" : "bg-muted text-foreground"
+      } ${className}`}
+    >
+      {badge.count}
+      <span className="sr-only"> {badge.title}</span>
+    </span>
+  );
 }
 
 function LogoutButton() {
@@ -79,6 +94,15 @@ export function AdminNav({
   const pathname = usePathname();
   const bottom = items.slice(0, BOTTOM_COUNT);
   const rest = items.slice(BOTTOM_COUNT);
+  // Gộp số việc của các mục trong "Thêm"; ưu tiên tông cảnh báo nếu có.
+  const restItems = rest.flatMap((i) => (i.badge && i.badge.count > 0 ? [i.badge] : []));
+  const restBadge: AdminNavItem["badge"] = restItems.length
+    ? {
+        count: restItems.reduce((n, b) => n + b.count, 0),
+        tone: restItems.some((b) => b.tone === "warn") ? "warn" : "neutral",
+        title: restItems.map((b) => b.title).join(", "),
+      }
+    : undefined;
 
   const linkClass = (href: string) =>
     isActive(pathname, href) ? "text-brand font-semibold" : "text-muted-foreground";
@@ -149,12 +173,21 @@ export function AdminNav({
       </aside>
 
       {/* Điện thoại: header gọn + thanh điều hướng đáy */}
-      <header className="flex items-center justify-between border-b bg-surface px-4 py-3 md:hidden">
+      <header className="flex items-center gap-3 border-b bg-surface px-4 py-2 md:hidden">
         <Logo size={28} textClassName="text-lg" />
-        <div className="text-right">
-          <p className="text-sm leading-tight">{userName}</p>
+        <div className="ml-auto min-w-0 text-right">
+          <p className="truncate text-sm leading-tight">{userName}</p>
           <p className="text-xs text-muted-foreground">{roleLabel}</p>
         </div>
+        {/* Tìm nhanh IMEI / mã đơn / SĐT — trên điện thoại thanh tìm của màn rộng bị ẩn. */}
+        <Link
+          href="/admin/tim"
+          aria-label="Tìm nhanh"
+          aria-current={isActive(pathname, "/admin/tim") ? "page" : undefined}
+          className="inline-flex size-11 shrink-0 items-center justify-center rounded-xl border bg-background text-foreground"
+        >
+          <Search className="size-5" aria-hidden />
+        </Link>
       </header>
       <nav
         aria-label="Điều hướng chính"
@@ -166,10 +199,12 @@ export function AdminNav({
             <Link
               key={item.href}
               href={item.href}
-              className={`flex h-14 flex-col items-center justify-center gap-0.5 px-1 text-center text-xs ${linkClass(item.href)}`}
+              aria-current={isActive(pathname, item.href) ? "page" : undefined}
+              className={`relative flex h-14 flex-col items-center justify-center gap-0.5 px-1 text-center text-xs ${linkClass(item.href)}`}
             >
               <Icon className="size-4" aria-hidden />
               {item.label}
+              {item.badge && item.badge.count > 0 && <CountBadge badge={item.badge} className="absolute top-1 left-1/2 ml-1.5" />}
             </Link>
           );
         })}
@@ -178,12 +213,16 @@ export function AdminNav({
             render={
               <button
                 type="button"
-                className="flex h-14 flex-col items-center justify-center gap-0.5 text-xs text-muted-foreground"
+                className={`relative flex h-14 flex-col items-center justify-center gap-0.5 text-xs ${
+                  rest.some((i) => isActive(pathname, i.href)) ? "font-semibold text-brand" : "text-muted-foreground"
+                }`}
               />
             }
           >
             <MoreHorizontal className="size-4" aria-hidden />
             Thêm
+            {/* Việc cần xử lý nằm trong "Thêm" (vd. Đơn hàng) vẫn phải thấy được từ thanh đáy. */}
+            {restBadge && <CountBadge badge={restBadge} className="absolute top-1 left-1/2 ml-1.5" />}
           </SheetTrigger>
           <SheetContent side="bottom" className="p-4">
             <SheetHeader className="p-0">
@@ -196,10 +235,12 @@ export function AdminNav({
                   <Link
                     key={item.href}
                     href={item.href}
-                    className={`flex items-center gap-3 rounded-md px-3 py-3 hover:bg-muted ${linkClass(item.href)}`}
+                    aria-current={isActive(pathname, item.href) ? "page" : undefined}
+                    className={`flex min-h-11 items-center gap-3 rounded-md px-3 py-3 hover:bg-muted ${linkClass(item.href)}`}
                   >
                     <Icon className="size-5" aria-hidden />
-                    {item.label}
+                    {item.longLabel}
+                    {item.badge && item.badge.count > 0 && <CountBadge badge={item.badge} className="ml-auto" />}
                   </Link>
                 );
               })}
