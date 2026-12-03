@@ -84,6 +84,27 @@ test("lọc laptop và tìm 'dien thoai' không dấu", async ({ page }) => {
   await expect(page.getByText("1 máy", { exact: true })).toBeVisible();
 });
 
+test("chip bộ lọc đang bật: bấm ✕ bỏ đúng bộ lọc đó", async ({ page }) => {
+  await page.goto("/may?category=PHONE&grade=B");
+  await expect(page.getByRole("link", { name: /iPhone 13/ })).toBeVisible();
+  await page.getByRole("link", { name: "Bỏ lọc Hạng B" }).click();
+  await expect(page).toHaveURL(/\/may\?category=PHONE$/);
+  await expect(page.getByRole("link", { name: "Bỏ lọc Hạng B" })).toHaveCount(0);
+});
+
+test("điện thoại: nút Lọc mở ngăn lọc, áp dụng thì lọc và đóng ngăn", async ({ page }) => {
+  await page.goto("/may");
+  const sheet = page.getByRole("complementary", { name: "Lọc máy" });
+  await expect(sheet).toBeHidden();
+  await page.getByRole("link", { name: /^Lọc/ }).click();
+  await expect(sheet).toBeVisible();
+  await sheet.getByText("Laptop", { exact: true }).click();
+  await sheet.getByRole("button", { name: "Áp dụng" }).click();
+  await expect(page).toHaveURL(/category=LAPTOP/);
+  await expect(page.getByRole("link", { name: /MacBook Air M2/ })).toBeVisible();
+  await expect(sheet).toBeHidden();
+});
+
 test("trang máy hiện hộ chiếu, không lộ giá vốn hay IMEI", async ({ page }) => {
   await page.goto("/may");
   await page.getByRole("link", { name: /iPhone 13/ }).click();

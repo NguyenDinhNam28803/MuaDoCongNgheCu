@@ -37,6 +37,12 @@ export function parseFilters(sp: SP): ShopFilters {
   };
 }
 
+/** Tham số truy vấn danh sách (bỏ chuỗi giá người dùng gõ). */
+export function listParams(f: ShopFilters): DeviceListParams {
+  const { q, category, condition, grade, minPrice, maxPrice, sort, page } = f;
+  return { q, category, condition, grade, minPrice, maxPrice, sort, page };
+}
+
 /** URL /may giữ bộ lọc hiện tại, đè bằng `patch`; mặc định về trang 1. */
 export function filterHref(f: ShopFilters, patch: Patch): string {
   const base: Patch = {

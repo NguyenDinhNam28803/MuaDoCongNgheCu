@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeFilters, clearFiltersHref, filterHref, parseFilters } from "./shop-filters";
+import { activeFilters, clearFiltersHref, filterHref, listParams, parseFilters } from "./shop-filters";
 
 describe("parseFilters", () => {
   it("bỏ qua giá sai, giữ chuỗi gốc", () => {
@@ -61,5 +61,12 @@ describe("filterHref / clearFiltersHref", () => {
 
   it("đổi trang giữ bộ lọc", () => {
     expect(filterHref(parseFilters({ grade: "A" }), { page: 2 })).toBe("/may?grade=A&page=2");
+  });
+});
+
+describe("listParams", () => {
+  it("bỏ chuỗi giá gốc, giữ tham số truy vấn", () => {
+    const p = listParams(parseFilters({ grade: "A", min: "5tr", page: "2" }));
+    expect(p).toEqual({ q: undefined, category: undefined, condition: undefined, grade: "A", minPrice: "5000000", maxPrice: undefined, sort: undefined, page: 2 });
   });
 });

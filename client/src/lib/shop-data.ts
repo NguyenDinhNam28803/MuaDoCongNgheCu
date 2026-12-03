@@ -46,6 +46,19 @@ export async function homeData() {
   };
 }
 
+/** Số máy đang bán theo từng loại (không tính các bộ lọc khác), cho cột lọc /may. */
+export async function categoryCounts(): Promise<Record<"ALL" | "PHONE" | "LAPTOP" | "TABLET" | "WATCH" | "OTHER", number>> {
+  "use cache";
+  cacheTag("devices");
+  cacheLife("minutes");
+  const cats = ["PHONE", "LAPTOP", "TABLET", "WATCH", "OTHER"] as const;
+  const [all, ...each] = await Promise.all([
+    countPublicDevices(prisma, {}),
+    ...cats.map((category) => countPublicDevices(prisma, { category })),
+  ]);
+  return { ALL: all, PHONE: each[0], LAPTOP: each[1], TABLET: each[2], WATCH: each[3], OTHER: each[4] };
+}
+
 /** Tham số dạng chuỗi để làm khóa cache (giá truyền dưới dạng chuỗi số). */
 export type DeviceListParams = {
   q?: string;
