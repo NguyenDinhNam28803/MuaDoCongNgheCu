@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Suspense, type ReactNode } from "react";
+import { DeviceListSkeleton, Reveal } from "@/components/shop/skeletons";
+import type { ReactNode } from "react";
 import { SlidersHorizontal, X } from "lucide-react";
 import { DeviceGrid } from "@/components/shop/device-card";
 import { SortSelect } from "@/components/shop/sort-select";
@@ -211,7 +212,7 @@ async function Results({ searchParams }: { searchParams: Promise<Record<string, 
                   key={c.key}
                   href={c.href}
                   aria-label={`Bỏ lọc ${c.label}`}
-                  className="group inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full bg-brand-soft py-0.5 pr-1 pl-3 text-[13px] font-bold whitespace-nowrap text-brand-ink"
+                  className="chip-in group inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full bg-brand-soft py-0.5 pr-1 pl-3 text-[13px] font-bold whitespace-nowrap text-brand-ink"
                 >
                   {c.label}
                   <span className="inline-flex size-7 items-center justify-center rounded-full group-hover:bg-brand group-hover:text-white">
@@ -270,8 +271,8 @@ async function Results({ searchParams }: { searchParams: Promise<Record<string, 
 
 export default function DeviceListPage({ searchParams }: PageProps<"/may">) {
   return (
-    <Suspense fallback={<p className="text-sm text-muted-foreground">Đang tải danh sách máy…</p>}>
+    <Reveal fallback={<DeviceListSkeleton />}>
       <Results searchParams={searchParams} />
-    </Suspense>
+    </Reveal>
   );
 }

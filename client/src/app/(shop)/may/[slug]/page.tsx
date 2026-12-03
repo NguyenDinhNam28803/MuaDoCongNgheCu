@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
-import { Suspense } from "react";
+import { DeviceDetailSkeleton, Reveal } from "@/components/shop/skeletons";
 import { AlertTriangle, CalendarCheck, Check, ChevronDown, MessageCircle, Phone, ShieldCheck } from "lucide-react";
 import { VerifiedStamp } from "@/components/brand/logo";
 import { DeviceGallery } from "@/components/shop/device-gallery";
@@ -104,7 +104,7 @@ async function DeviceView({ params }: { params: PageProps<"/may/[slug]">["params
           {d.photos.length === 0 ? (
             <PhotoPlaceholder className="aspect-square rounded-3xl border" />
           ) : (
-            <DeviceGallery photos={d.photos} thumbs={d.photoThumbs} name={d.productName} />
+            <DeviceGallery id={d.id} photos={d.photos} thumbs={d.photoThumbs} name={d.productName} />
           )}
           <p className="text-[13px] text-muted-foreground">Ảnh chụp chính chiếc máy này tại cửa hàng, không dùng ảnh mạng.</p>
         </section>
@@ -290,8 +290,8 @@ async function DeviceView({ params }: { params: PageProps<"/may/[slug]">["params
 
 export default function DevicePage({ params }: PageProps<"/may/[slug]">) {
   return (
-    <Suspense fallback={<p className="text-sm text-muted-foreground">Đang tải thông tin máy…</p>}>
+    <Reveal fallback={<DeviceDetailSkeleton />}>
       <DeviceView params={params} />
-    </Suspense>
+    </Reveal>
   );
 }
