@@ -7,7 +7,7 @@ import { shopInfo } from "@/lib/shop-data";
 import { CATEGORY_LABEL } from "@/server/catalog/schemas";
 
 const footHead = "mb-2 text-xs font-bold tracking-wide text-muted-foreground uppercase";
-const footLink = "inline-flex min-h-9 items-center hover:text-brand";
+const footLink = "inline-flex min-h-11 items-center hover:text-brand"; // vùng chạm ≥ 44px
 
 export default async function ShopLayout({ children }: LayoutProps<"/">) {
   const shop = await shopInfo();
