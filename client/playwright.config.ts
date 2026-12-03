@@ -25,6 +25,8 @@ export default defineConfig({
     // Chỉ ghi trace khi chạy lại test đã lỗi → lúc xanh không tốn CPU; trace nằm trong artifact playwright-report.
     trace: ci ? "on-first-retry" : "off",
     ...devices["Pixel 7"],
+    // Test chức năng không chờ hiệu ứng → ổn định; hiệu ứng có spec riêng (e2e/motion.spec.ts) bật lại chuyển động.
+    reducedMotion: "reduce",
   },
   webServer: {
     command: `pnpm exec next dev -p ${PORT}`,
