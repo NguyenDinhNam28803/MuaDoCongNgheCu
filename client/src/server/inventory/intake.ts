@@ -199,6 +199,7 @@ async function writeIntake(
         note: input.note?.trim() || null,
         totalPrice,
         createdById: actor.id,
+        createdAt: now,
       },
       select: { id: true },
     });
@@ -233,7 +234,8 @@ async function writeIntake(
             imei: device.imei,
             serial: device.serial,
             status: "INTAKE",
-            events: { create: { toStatus: "INTAKE", actorId: actor.id, reason: "Nhập máy" } },
+            createdAt: now,
+            events: { create: { toStatus: "INTAKE", actorId: actor.id, reason: "Nhập máy", createdAt: now } },
           },
           select: { id: true },
         });

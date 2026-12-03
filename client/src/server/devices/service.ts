@@ -75,7 +75,7 @@ export async function transitionInTx(
   if (count === 0) throw new DeviceConflictError(deviceId);
 
   await tx.deviceEvent.create({
-    data: { deviceId, fromStatus: from, toStatus: to, actorId, reason },
+    data: { deviceId, fromStatus: from, toStatus: to, actorId, reason, createdAt: now },
   });
 }
 
@@ -123,6 +123,7 @@ export async function reserveDeviceInTx(tx: Tx, input: ReserveInput): Promise<{ 
       toStatus: "RESERVED",
       actorId: input.actorId ?? null,
       reason: input.reason ?? `Giữ máy đến ${reservedUntil.toISOString()}`,
+      createdAt: now,
     },
   });
 
@@ -146,7 +147,7 @@ export async function releaseStaleHoldInTx(tx: Tx, staleOrderId: string, now: Da
   });
   await tx.orderItem.updateMany({ where: { orderId: staleOrderId, releasedAt: null }, data: { releasedAt: now } });
   if (count > 0) {
-    await tx.orderEvent.create({ data: { orderId: staleOrderId, toStatus: "CANCELLED", reason: `${reason}, máy đã được thả` } });
+    await tx.orderEvent.create({ data: { orderId: staleOrderId, toStatus: "CANCELLED", reason: `${reason}, máy đã được thả`, createdAt: now } });
   }
 }
 
@@ -166,7 +167,7 @@ export async function releaseExpiredReservations(db: Db, now = new Date()): Prom
       if (count === 0) return; // đã được bán / gia hạn trong lúc dọn
       if (reservedOrderId) await releaseStaleHoldInTx(tx, reservedOrderId, now);
       await tx.deviceEvent.create({
-        data: { deviceId: id, fromStatus: "RESERVED", toStatus: "LISTED", reason: "Hết hạn giữ máy" },
+        data: { deviceId: id, fromStatus: "RESERVED", toStatus: "LISTED", reason: "Hết hạn giữ máy", createdAt: now },
       });
       released++;
     });

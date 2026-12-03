@@ -54,8 +54,9 @@ async function logOrder(
   toStatus: OrderStatus,
   actorId: string | null,
   reason: string,
+  now: Date,
 ) {
-  await tx.orderEvent.create({ data: { orderId, fromStatus, toStatus, actorId, reason } });
+  await tx.orderEvent.create({ data: { orderId, fromStatus, toStatus, actorId, reason, createdAt: now } });
 }
 
 /** Đổi trạng thái đơn có điều kiện; 0 dòng = người khác vừa đổi → báo tải lại. */
@@ -223,6 +224,7 @@ export async function counterSale(
       const code = await nextOrderCode(tx, now);
       const order = await tx.order.create({
         data: {
+          createdAt: now,
           code,
           accessToken: newAccessToken(),
           channel: "COUNTER",
@@ -254,7 +256,7 @@ export async function counterSale(
         total += price * BigInt(a.quantity);
       }
       await tx.order.update({ where: { id: order.id }, data: { totalAmount: total } });
-      await logOrder(tx, order.id, null, "COMPLETED", actor.id, "Bán tại quầy");
+      await logOrder(tx, order.id, null, "COMPLETED", actor.id, "Bán tại quầy", now);
       return { orderId: order.id, code };
     }),
   );
@@ -319,6 +321,7 @@ export async function createOnlineOrder(
       const accessToken = newAccessToken();
       const order = await tx.order.create({
         data: {
+          createdAt: now,
           code,
           accessToken,
           channel: "ONLINE",
@@ -354,7 +357,7 @@ export async function createOnlineOrder(
           cycleId: await openCycleId(tx, input.deviceId),
         },
       });
-      await logOrder(tx, order.id, null, "PENDING", null, "Khách đặt online");
+      await logOrder(tx, order.id, null, "PENDING", null, "Khách đặt online", now);
       return { code, accessToken };
     }),
   );
@@ -376,10 +379,10 @@ export async function confirmOrder(db: Db, actor: SessionUser, orderId: string, 
       });
       if (count === 0) fail("Máy không còn được giữ cho đơn này (đã hết hạn và được bán/giữ cho khách khác)");
       await tx.deviceEvent.create({
-        data: { deviceId: deviceId!, fromStatus: "RESERVED", toStatus: "RESERVED", actorId: actor.id, reason: "Xác nhận đơn, gia hạn giữ máy" },
+        data: { deviceId: deviceId!, fromStatus: "RESERVED", toStatus: "RESERVED", actorId: actor.id, reason: "Xác nhận đơn, gia hạn giữ máy", createdAt: now },
       });
     }
-    await logOrder(tx, orderId, "PENDING", "CONFIRMED", actor.id, "Xác nhận đơn");
+    await logOrder(tx, orderId, "PENDING", "CONFIRMED", actor.id, "Xác nhận đơn", now);
   });
 }
 
@@ -394,7 +397,7 @@ export async function markPaid(db: Db, actor: SessionUser, orderId: string, deps
     });
     if (count === 0) fail("Đơn đã được ghi nhận thanh toán hoặc không còn hiệu lực");
     const o = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { status: true } });
-    await logOrder(tx, orderId, o.status, o.status, actor.id, "Đã nhận tiền");
+    await logOrder(tx, orderId, o.status, o.status, actor.id, "Đã nhận tiền", now);
   });
 }
 
@@ -420,7 +423,7 @@ export async function completeOrder(db: Db, actor: SessionUser, orderId: string,
         await tx.orderItem.update({ where: { id: item.id }, data: { inspectionReportId: snap.reportId, cycleId: snap.cycleId } });
         await createWarrantyInTx(tx, { deviceId: item.deviceId!, orderId, customerPhone: order!.customerPhone, condition: snap.condition, now, shop });
       }
-      await logOrder(tx, orderId, order!.status, "COMPLETED", actor.id, "Hoàn tất đơn");
+      await logOrder(tx, orderId, order!.status, "COMPLETED", actor.id, "Hoàn tất đơn", now);
     }),
   );
 }
@@ -453,7 +456,7 @@ export async function cancelOrder(
       await transitionInTx(tx, { deviceId: d.id, from: "RESERVED", to: "LISTED", actorId: actor?.id ?? null, reason: `Hủy đơn: ${why}`, now });
     }
     await tx.orderItem.updateMany({ where: { orderId, releasedAt: null }, data: { releasedAt: now } });
-    await logOrder(tx, orderId, order!.status, "CANCELLED", actor?.id ?? null, refund ? `${why} (đã hoàn tiền cho khách)` : why);
+    await logOrder(tx, orderId, order!.status, "CANCELLED", actor?.id ?? null, refund ? `${why} (đã hoàn tiền cho khách)` : why, now);
   });
 }
 
@@ -482,7 +485,7 @@ export async function returnDevice(
       await tx.orderItem.update({ where: { id: item!.id }, data: { releasedAt: now, returnedAt: now } });
       // Máy đã trả về shop: bảo hành của đơn này chấm dứt (lần bán sau tạo bảo hành mới).
       await tx.warranty.updateMany({ where: { orderId, deviceId, endsAt: { gt: now } }, data: { endsAt: now } });
-      await logOrder(tx, orderId, "COMPLETED", "COMPLETED", actor.id, `Khách trả máy: ${why}`);
+      await logOrder(tx, orderId, "COMPLETED", "COMPLETED", actor.id, `Khách trả máy: ${why}`, now);
     }),
   );
 }
