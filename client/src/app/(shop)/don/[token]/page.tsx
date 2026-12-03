@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Suspense } from "react";
+import { Suspense, type CSSProperties } from "react";
 import { CheckCircle2, Clock, Phone, XCircle } from "lucide-react";
 import { CopyLinkButton } from "@/components/shop/copy-link-button";
 import { buttonVariants } from "@/components/ui/button";
@@ -65,8 +65,8 @@ async function CustomerOrder({ params }: { params: PageProps<"/don/[token]">["pa
       </div>
 
       <ol aria-label="Tiến trình đơn" className="grid grid-flow-col auto-cols-fr gap-2">
-        {steps.map((st) => (
-          <Step key={st.key} step={st} current={st.key === current} />
+        {steps.map((st, i) => (
+          <Step key={st.key} step={st} current={st.key === current} i={i} live={open} />
         ))}
       </ol>
 
@@ -165,14 +165,26 @@ const DOT: Record<OrderStep["state"], string> = {
   cancelled: "bg-muted text-foreground ring-2 ring-muted-foreground",
 };
 
-function Step({ step, current }: { step: OrderStep; current: boolean }) {
+function Step({ step, current, i, live }: { step: OrderStep; current: boolean; i: number; live: boolean }) {
   const n = step.state === "done" ? "✓" : step.state === "cancelled" ? "✕" : "•";
+  const reached = step.state !== "todo";
   return (
     <li aria-current={current ? "step" : undefined} className="flex flex-col items-center gap-1.5 text-center">
       <span className="flex w-full items-center" aria-hidden>
-        <span className={`h-0.5 flex-1 ${step.key === "placed" ? "bg-transparent" : step.state === "todo" ? "bg-border" : "bg-brand"}`} />
-        <span className={`flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-bold ${DOT[step.state]}`}>{n}</span>
-        <span className="h-0.5 flex-1 bg-transparent" />
+        {/* Vạch nối tới bước trước: nền xám, phần đã đi qua "lấp đầy" từ trái sang (so le theo bước). */}
+        <span className={`relative h-0.5 flex-1 overflow-hidden ${step.key === "placed" ? "" : "bg-border"}`}>
+          {step.key !== "placed" && reached && (
+            <span className="progress-fill absolute inset-0 bg-brand" style={{ "--i": i } as CSSProperties} />
+          )}
+        </span>
+        <span
+          className={`relative flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-bold ${DOT[step.state]} ${
+            current && live ? "step-pulse" : ""
+          }`}
+        >
+          <span className="relative">{n}</span>
+        </span>
+        <span className="h-0.5 flex-1" />
       </span>
       <span className={`text-[13px] leading-tight ${current ? "font-bold" : "text-muted-foreground"}`}>
         {step.label}
