@@ -36,7 +36,7 @@ const PRICE_PRESETS = [
   { label: "Trên 20 triệu", min: "20tr", max: undefined },
 ] as const;
 
-const legend = "mb-2 text-xs font-bold tracking-wide text-muted-foreground uppercase";
+const legend = "float-left mb-2 w-full text-xs font-bold tracking-wide text-muted-foreground uppercase";
 const fieldset = "min-w-0 border-t py-4 first:border-t-0 first:pt-1";
 
 function RadioRow({ name, value, checked, children, count }: { name: string; value: string; checked: boolean; children: ReactNode; count?: number }) {
@@ -78,7 +78,7 @@ function FilterPanel({ f, counts }: { f: ShopFilters; counts: Awaited<ReturnType
           {f.q && <input type="hidden" name="q" value={f.q} />}
           <fieldset className={fieldset}>
             <legend className={legend}>Loại máy</legend>
-            <div className="flex flex-col gap-0.5">
+            <div className="clear-both flex flex-col gap-0.5">
               <RadioRow name="category" value="" checked={!f.category} count={counts.ALL}>
                 Tất cả
               </RadioRow>
@@ -92,7 +92,7 @@ function FilterPanel({ f, counts }: { f: ShopFilters; counts: Awaited<ReturnType
 
           <fieldset className={fieldset}>
             <legend className={legend}>Tình trạng</legend>
-            <div className="flex flex-col gap-0.5">
+            <div className="clear-both flex flex-col gap-0.5">
               <RadioRow name="condition" value="" checked={!f.condition}>
                 Mới &amp; đã dùng
               </RadioRow>
@@ -106,14 +106,14 @@ function FilterPanel({ f, counts }: { f: ShopFilters; counts: Awaited<ReturnType
 
           <fieldset className={fieldset}>
             <legend className={legend}>Hạng máy cũ</legend>
-            <div className="grid grid-cols-4 gap-1.5">
+            <div className="clear-both grid grid-cols-4 gap-1.5">
               {(["", "A", "B", "C"] as const).map((g) => (
                 <label
                   key={g || "all"}
                   className="flex min-h-11 cursor-pointer items-center justify-center rounded-full border-[1.5px] bg-card text-sm font-semibold has-checked:border-ink has-checked:bg-ink has-checked:text-white has-focus-visible:ring-2 has-focus-visible:ring-ring hover:border-ink"
                 >
                   <input type="radio" name="grade" value={g} defaultChecked={(f.grade ?? "") === g} className="sr-only" />
-                  {g ? `Hạng ${g}` : "Mọi"}
+                  {g ? (<><span className="lg:sr-only">Hạng&nbsp;</span>{g}</>) : "Mọi"}
                 </label>
               ))}
             </div>
@@ -124,7 +124,7 @@ function FilterPanel({ f, counts }: { f: ShopFilters; counts: Awaited<ReturnType
 
           <fieldset className={fieldset}>
             <legend className={legend}>Khoảng giá</legend>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="clear-both grid grid-cols-2 gap-2">
               <label className="flex flex-col gap-1 text-xs font-semibold text-muted-foreground">
                 Giá từ
                 <input name="min" defaultValue={f.minRaw} placeholder="vd 5tr" className="h-11 w-full rounded-xl border-[1.5px] border-input bg-card px-3 font-mono text-sm text-foreground" />
