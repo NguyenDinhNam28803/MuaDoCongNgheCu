@@ -39,7 +39,7 @@ export async function homeData() {
     Promise.all(buckets.map((b) => countPublicDevices(prisma, b.filter))),
   ]);
   return {
-    latest: latest.items.slice(0, 5),
+    latest: latest.items.slice(0, 8), // 2 hàng × 4 trên máy tính, 4 hàng × 2 trên điện thoại
     totalAvailable: latest.total,
     accessories: accessories.slice(0, 8),
     budgets: buckets.map((b, i) => ({ label: b.label, href: b.href, count: counts[i] })),
