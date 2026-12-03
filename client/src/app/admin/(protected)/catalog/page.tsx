@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import type { ProductCategory } from "@/generated/prisma/enums";
 import { requirePermission } from "@/lib/auth/dal";
 import { prisma } from "@/server/db";
-import { listProducts } from "@/server/catalog/products";
+import { countProductsByCategory, listProducts } from "@/server/catalog/products";
 import { CATEGORY_LABEL, PRODUCT_CATEGORIES } from "@/server/catalog/schemas";
 
 export const metadata: Metadata = { title: "Catalog" };
@@ -25,16 +25,12 @@ export default async function CatalogPage({ searchParams }: PageProps<"/admin/ca
     : undefined;
   const includeArchived = one(sp.archived) === "1";
 
-  const [products, byCategory] = await Promise.all([
+  const [products, counts] = await Promise.all([
     listProducts(prisma, { q, category, includeArchived }),
-    prisma.product.groupBy({
-      by: ["category"],
-      where: includeArchived ? {} : { archived: false },
-      _count: { _all: true },
-    }),
+    countProductsByCategory(prisma, { includeArchived }),
   ]);
-  const countOf = (c: ProductCategory) => byCategory.find((r) => r.category === c)?._count._all ?? 0;
-  const allCount = byCategory.reduce((n, r) => n + r._count._all, 0);
+  const countOf = (c: ProductCategory) => counts.byCategory[c];
+  const allCount = counts.all;
   const href = (c: ProductCategory | undefined) => {
     const qs = new URLSearchParams({ ...(q && { q }), ...(c && { category: c }), ...(includeArchived && { archived: "1" }) });
     return `/admin/catalog${qs.size ? `?${qs}` : ""}`;

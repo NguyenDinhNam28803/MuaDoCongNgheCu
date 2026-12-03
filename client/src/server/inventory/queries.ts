@@ -162,6 +162,10 @@ export async function listDevices(
   return { items: rows.map((r) => toListItem(r as BaseRow, showCost, now)), total };
 }
 
+export async function countTab(db: Db, tab: InventoryTab, now: Date = new Date()): Promise<number> {
+  return db.device.count({ where: tabWhere(tab, now) });
+}
+
 export async function countDevicesByTab(db: Db, now: Date = new Date()): Promise<Record<InventoryTab, number>> {
   const counts = await Promise.all(INVENTORY_TABS.map((tab) => db.device.count({ where: tabWhere(tab, now) })));
   return Object.fromEntries(INVENTORY_TABS.map((tab, i) => [tab, counts[i]])) as Record<InventoryTab, number>;

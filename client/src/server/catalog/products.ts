@@ -9,6 +9,7 @@ import { isDbRule, isForeignKeyViolation, isNotFound, retryOnUniqueViolation } f
 import { matchingProductIds, matchingVariantIds } from "../search";
 import { CatalogRuleError } from "./errors";
 import {
+  PRODUCT_CATEGORIES,
   productInputSchema,
   variantInputSchema,
   type ProductInput,
@@ -174,6 +175,21 @@ export type ProductListItem = {
   variantCount: number;
   listedDeviceCount: number;
 };
+
+/** Số model theo loại (chip lọc ở trang Catalog); mặc định không tính model đã ẩn. */
+export async function countProductsByCategory(
+  db: Db,
+  opts: { includeArchived?: boolean } = {},
+): Promise<{ byCategory: Record<ProductCategory, number>; all: number }> {
+  const groups = await db.product.groupBy({
+    by: ["category"],
+    where: opts.includeArchived ? {} : { archived: false },
+    _count: { _all: true },
+  });
+  const byCategory = Object.fromEntries(PRODUCT_CATEGORIES.map((c) => [c, 0])) as Record<ProductCategory, number>;
+  for (const g of groups) byCategory[g.category] = g._count._all;
+  return { byCategory, all: groups.reduce((n, g) => n + g._count._all, 0) };
+}
 
 export async function listProducts(
   db: Db,

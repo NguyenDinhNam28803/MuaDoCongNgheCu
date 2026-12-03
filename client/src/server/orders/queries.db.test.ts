@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createUser, resetDb, testDb as db } from "../../../test/db";
 import type { SessionUser } from "../auth/session";
 import { counterSale, createOnlineOrder } from "./service";
-import { findSellableDevice, getOrder, getPublicOrder, listOrders } from "./queries";
+import { countOrdersByStatus, findSellableDevice, getOrder, getPublicOrder, listOrders } from "./queries";
 
 beforeEach(resetDb);
 afterAll(() => db.$disconnect());
@@ -81,6 +81,26 @@ describe("listOrders", () => {
     expect((await listOrders(db, staff, { q: sold.code.toLowerCase() })).total).toBe(1);
     expect((await listOrders(db, staff, { q: "0987 654 321" })).total).toBe(1);
     expect((await listOrders(db, staff, { q: "trần" })).total).toBe(1);
+  });
+});
+
+describe("countOrdersByStatus", () => {
+  it("đếm theo trạng thái; đơn chờ quá hạn giữ tách riêng, không tính là việc cần gọi khách", async () => {
+    const a = await listed("490154203237518");
+    const b = await listed("490154203237526");
+    const c = await listed("490154203237534");
+    await counterSale(db, staff, sale([a.id]), { now: NOW });
+    const online = (deviceId: string, customerPhone: string) => ({
+      deviceId, customerName: "Khách", customerPhone, delivery: "PICKUP" as const, paymentMethod: "COD" as const,
+    });
+    await createOnlineOrder(db, online(b.id, "0987654321"), { now: new Date(NOW.getTime() - 5 * 3_600_000) }); // giữ 2h → quá hạn
+    await createOnlineOrder(db, online(c.id, "0987654322"), { now: NOW }); // còn hạn
+
+    const r = await countOrdersByStatus(db, staff, NOW);
+    expect(r.byStatus).toEqual({ PENDING: 2, CONFIRMED: 0, COMPLETED: 1, CANCELLED: 0 });
+    expect(r.all).toBe(3);
+    expect(r.pendingActive).toBe(1);
+    expect(r.pendingExpired).toBe(1);
   });
 });
 
