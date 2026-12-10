@@ -1,15 +1,15 @@
 "use client";
 
-// Chép link trang hiện tại (link đơn bí mật) để khách dán vào Zalo / ghi chú, xem lại tình trạng đơn sau.
+// Chép link (mặc định trang hiện tại — link đơn bí mật) để dán vào Zalo / ghi chú. Admin truyền `url` để gửi lại link cho khách.
 import { useState } from "react";
 import { Check, Link2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-export function CopyLinkButton({ label, doneLabel, className }: { label: string; doneLabel: string; className?: string }) {
+export function CopyLinkButton({ label, doneLabel, url, className }: { label: string; doneLabel: string; url?: string; className?: string }) {
   const [copied, setCopied] = useState(false);
   async function copy() {
     try {
-      await navigator.clipboard.writeText(window.location.href);
+      await navigator.clipboard.writeText(url ?? window.location.href);
       setCopied(true);
     } catch {
       setCopied(false);

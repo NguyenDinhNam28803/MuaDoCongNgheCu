@@ -236,15 +236,13 @@ Ghi chú kỹ thuật cho phần làm sau cùng:
 
 Task nhỏ phù hợp để làm quen (độc lập, có sẵn file):
 
-- Nút "Gửi lại link đơn" cho khách (copy `/don/<token>`) trên `src/app/admin/(protected)/don-hang/[id]/page.tsx`.
-- Tra bảo hành theo SĐT: truy vấn `Warranty` theo `customerPhone` (đã có index) + trang nhỏ trong admin.
 - Giá vốn phụ kiện theo lô để báo cáo tính được lãi phụ kiện (`src/server/reports/queries.ts` đang chỉ báo doanh thu).
 
-Còn lại sau khi rà giao diện mới (PR #2), chưa làm:
+Quy ước sau khi dọn nợ kỹ thuật (giai đoạn A, 12/2026):
 
-- **Màu viết cứng**: khoảng 34 mã hex (`#f8faf9`, `#fffaf3`, `#e9c9a3`…) trong `src/app/admin/**` và `src/components/admin/ui.tsx` → đổi sang token trong `src/app/globals.css` (đã có biến cho `.dark`) để đổi theme không phải sửa từng trang.
-- **`stockSummary` bằng SQL**: hiện tải toàn bộ máy trong kho + vòng + chi phí vào bộ nhớ mỗi lần mở Kho/Báo cáo (ổn với vài trăm máy). Khi kho lớn, chuyển sang `GROUP BY` trong SQL, giữ đúng điều kiện của `staleWhere` (`src/server/inventory/queries.ts`) — đã có test DB so khớp `countStale` với `stockSummary` để bắt lệch.
-- **Lọc con của tab "Chờ xử lý"**: ba bước Mới nhập / Kiểm định / Tân trang ở Tổng quan cùng mở `/admin/kho?tab=processing`; nên thêm `?step=` để mở đúng nhóm.
+- **Màu admin chỉ qua token**: màu phụ (`subtle`, `warn-wash`, `warn-line`, `info-*`, `steel-*`, `faint`, `on-ink-*`…) khai báo trong `src/app/globals.css` (`:root` + `.dark` + `@theme`). Test `src/app/admin/no-hex-colors.test.ts` chặn `bg-[#...]` viết thẳng trong admin — cần màu mới thì thêm token.
+- **`stockSummary`** tính tổng vốn / giá trị đang bán bằng một câu SQL (vốn = giá nhập vòng hiện tại + chi phí của vòng đó); chỉ danh sách máy tồn lâu mới tải từng máy, dùng chung `staleWhere` với `countStale`.
+- **Tab "Đang xử lý" có `?step=intake|inspecting|refurbishing`** (`PROCESSING_STEPS` trong `src/server/inventory/queries.ts`); "Mới nhập" gồm cả máy khách trả.
 
 Quy ước đã thống nhất: **tuổi kho** của máy = số ngày từ lúc vào kho của vòng hiện tại (`DeviceCycle.startedAt`), dùng chung cho Tổng quan, Kho và Báo cáo; `listedAt` chỉ là lần lên kệ, không đổi khi hủy đơn giữ máy. **Đơn chờ xác nhận** chỉ tính đơn PENDING còn hạn giữ (`countOrdersByStatus(...).pendingActive`); đơn quá hạn được cron hủy.
 
@@ -295,7 +293,7 @@ Máy còn khóa tài khoản **chỉ có thể Loại bỏ**. Ảnh phải chụ
 
 1. Quét hoặc gõ IMEI/serial → **Thêm máy** (chỉ máy *Đang bán* mới thêm được; máy đang được giữ cho khách online thì mở đơn đó để hoàn tất).
 2. **Thêm phụ kiện** nếu có (gõ tên, chọn số lượng). Tổng tiền do hệ thống tính theo giá niêm yết.
-3. Nhập **Tên khách** và **Số điện thoại** (dùng để tra bảo hành), chọn **Tiền mặt** / **Chuyển khoản** → **Bán & in phiếu**.
+3. Nhập **Tên khách** và **Số điện thoại** (dùng để tra bảo hành: gõ SĐT vào **Tìm nhanh** sẽ thấy máy nào còn bảo hành, đến ngày nào), chọn **Tiền mặt** / **Chuyển khoản** → **Bán & in phiếu**.
 4. Trang đơn mở ra: **In phiếu bảo hành** (khổ A5, hoặc máy in nhiệt 80mm). Máy biến khỏi website ngay.
 
 Bảo hành: máy cũ theo **Số ngày bảo hành máy cũ**, máy mới theo **Số tháng bảo hành máy mới** trong Cài đặt.
@@ -308,6 +306,8 @@ Khách bấm **Đặt giữ máy** trên trang máy → điền tên, SĐT, các
 2. Khi thấy tiền về: **Đã nhận tiền**.
 3. Khách nhận máy: **Hoàn tất — khách đã nhận máy** → in phiếu bảo hành.
 4. Không liên lạc được: **Hủy đơn** + lý do → máy về Đang bán. Đơn **đã nhận tiền** thì nút là **Hủy đơn & hoàn tiền** — chỉ bấm sau khi đã trả lại tiền cho khách.
+
+Khách mất link theo dõi đơn: trong trang đơn bấm **Chép link đơn để gửi khách** (dán vào Zalo) hoặc **Nhắn SMS link đơn** (mở tin nhắn soạn sẵn tới đúng SĐT trong đơn). Link là bí mật của đơn — chỉ gửi cho chủ SĐT đó.
 
 Đơn chưa xác nhận quá thời gian giữ sẽ tự hủy. Nếu thấy đơn *Đã hủy* với lý do "khách ĐÃ chuyển khoản, cần hoàn tiền" thì phải liên hệ trả tiền cho khách. Mỗi SĐT tối đa 2 đơn đang chờ.
 
@@ -357,5 +357,5 @@ Mở đơn → **Trả máy** ở dòng máy đó → ghi lý do → **Nhận l�
 - **Chưa deploy** bản chạy thật: các bước ở [`docs/DEPLOY.md`](DEPLOY.md); thông tin tài khoản hosting/R2/ngân hàng do chủ shop tự nhập vào biến môi trường của nền tảng và trang Cài đặt. **Sao lưu tự động** dựa vào PITR của dịch vụ Postgres — chưa diễn tập khôi phục.
 - Trên gói Vercel miễn phí, việc dọn dẹp tự động chạy **mỗi ngày một lần** (03:00): đơn quá hạn giữ có thể vẫn hiện "Chờ xác nhận" tới lúc đó, nhưng máy đã bán/đặt được cho người khác ngay khi hết hạn.
 - Ảnh chụp **trước** khi có tính năng ảnh thu nhỏ vẫn hiện bình thường nhưng tải bản lớn; kiểm định lại máy sẽ có bản nhỏ.
-- **Chưa có:** tra bảo hành theo SĐT, giá vốn phụ kiện (báo cáo chỉ có doanh thu phụ kiện), hoàn tiền một phần.
+- **Chưa có:** giá vốn phụ kiện (báo cáo chỉ có doanh thu phụ kiện), hoàn tiền một phần.
 - Khách trả máy ở tháng sau thì doanh thu **tháng cũ** trong báo cáo giảm theo (không ghi bút toán âm) — khi đã chốt sổ với kế toán nên tải CSV lưu lại.
