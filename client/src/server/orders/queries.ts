@@ -10,7 +10,7 @@ import { variantLabel } from "../catalog/products";
 import { availableForSaleWhere } from "../devices/service";
 import { publicUrl } from "../storage/s3";
 import { thumbKeyOf } from "../storage/keys";
-import { grossProfit } from "../reports/profit";
+import { costsForSale, grossProfit } from "../reports/profit";
 import { parseIdentifier } from "@/lib/device-id";
 
 export const ORDER_PAGE_SIZE = 50;
@@ -150,7 +150,7 @@ export async function listOrders(
 
 const variantSelect = { storage: true, ram: true, color: true, product: { select: { name: true } } } as const;
 const lotUseSelect = { select: { quantity: true, lot: { select: { unitCost: true } } } } as const;
-const cycleSelect = { select: { costPrice: true, costs: { select: { type: true, amount: true } } } } as const;
+const cycleSelect = { select: { costPrice: true, costs: { select: { type: true, amount: true, createdAt: true } } } } as const;
 
 export async function getOrder(db: Db, viewer: SessionUser, id: string): Promise<OrderDetail | null> {
   assertCan(viewer.role, "order.sell");
@@ -196,7 +196,9 @@ export async function getOrder(db: Db, viewer: SessionUser, id: string): Promise
     };
     // Lãi chỉ cộng vào đơn khi dòng không bị trả.
     if (showCost && it.cycle) {
-      const g = grossProfit({ salePrice: it.unitPrice, costPrice: it.cycle.costPrice, costs: it.cycle.costs });
+      // Dòng đã trả: chỉ chi phí ghi trước lúc trả (tân trang sau khi trả thuộc lần bán sau) — cùng quy ước báo cáo.
+      const costs = costsForSale(it.cycle.costs, it.returnedAt);
+      const g = grossProfit({ salePrice: it.unitPrice, costPrice: it.cycle.costPrice, costs });
       line.cost = g.totalCost;
       line.profit = g.profit;
       if (!it.returnedAt && o.status === "COMPLETED") profit += g.profit;

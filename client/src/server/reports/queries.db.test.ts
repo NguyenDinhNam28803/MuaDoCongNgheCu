@@ -4,7 +4,8 @@ import { ForbiddenError } from "../auth/permissions";
 import type { SessionUser } from "../auth/session";
 import { counterSale, returnDevice } from "../orders/service";
 import { setOpeningLotCost } from "../catalog/lots";
-import { monthlySummary, revenueLedger, soldDevicesInMonth, stockSummary, vnMonth, vnMonthRange } from "./queries";
+import { getOrder } from "../orders/queries";
+import { monthlySummary, returnedDevicesInMonth, revenueLedger, soldDevicesInMonth, stockSummary, vnMonth, vnMonthRange } from "./queries";
 
 beforeEach(resetDb);
 afterAll(() => db.$disconnect());
@@ -48,7 +49,8 @@ async function device(cost: bigint, price: bigint, extra = 0n, startedAt?: Date)
   });
   const cycle = await db.deviceCycle.findFirstOrThrow({ where: { deviceId: d.id } });
   if (startedAt) await db.deviceCycle.update({ where: { id: cycle.id }, data: { startedAt } });
-  if (extra) await db.deviceCost.create({ data: { deviceId: d.id, cycleId: cycle.id, type: "REFURBISH", amount: extra } });
+  // Chi phí ghi lúc vào kho (trước mọi lần bán/trả trong test), không theo đồng hồ máy chạy test.
+  if (extra) await db.deviceCost.create({ data: { deviceId: d.id, cycleId: cycle.id, type: "REFURBISH", amount: extra, createdAt: startedAt ?? new Date("2026-08-01T00:00:00Z") } });
   return d;
 }
 
@@ -74,7 +76,7 @@ describe("vnMonth / vnMonthRange", () => {
 });
 
 describe("monthlySummary", () => {
-  it("revenue, cost of the sold cycle, profit per VN month; excludes returns; accessory from an unpriced lot = uncosted", async () => {
+  it("revenue, cost of the sold cycle, profit per VN month; same-month return nets to 0; accessory from an unpriced lot = uncosted", async () => {
     // Bán 23:30 ngày 30/11 giờ VN → tháng 11; bán 00:30 ngày 1/12 giờ VN → tháng 12.
     const lateNov = await device(5_000_000n, 7_000_000n);
     await sell([lateNov.id], new Date("2026-11-30T16:30:00Z"));
@@ -85,7 +87,7 @@ describe("monthlySummary", () => {
     await buyBack(lateNov.id, 4_000_000n, 300_000n, new Date("2026-12-05T03:00:00Z"));
     await sell([lateNov.id], new Date("2026-12-10T03:00:00Z"));
 
-    // Máy bán rồi khách trả: không tính.
+    // Máy bán rồi khách trả trong cùng tháng: bán +4tr và bút toán âm −4tr → không đổi doanh thu/lãi thuần.
     const returned = await device(3_000_000n, 4_000_000n);
     const r = await sell([returned.id], new Date("2026-12-12T03:00:00Z"));
     await returnDevice(db, staff, r.orderId, returned.id, "lỗi", { now: new Date("2026-12-13T03:00:00Z") });
@@ -93,10 +95,13 @@ describe("monthlySummary", () => {
     const [dec, nov, oct] = await monthlySummary(db, owner, { months: 3, now: NOW });
     expect(dec).toEqual({
       month: "2026-12",
-      devicesSold: 2,
+      devicesSold: 3,
+      devicesReturned: 1,
       deviceRevenue: 15_000_000n,
+      returnRevenue: 4_000_000n,
       accessoryRevenue: 500_000n,
       deviceCost: 6_500_000n + 4_300_000n,
+      returnCost: 3_000_000n,
       accessoryCostedRevenue: 0n,
       accessoryCost: 0n,
       accessoryProfit: 0n,
@@ -125,10 +130,75 @@ describe("monthlySummary", () => {
     expect(await stockSummary(db, owner, 30, NOW)).toMatchObject({ unpricedLots: 0 });
   });
 
+  it("khách trả ở tháng sau: tháng bán giữ nguyên, tháng trả ghi bút toán âm đúng bằng lần bán", async () => {
+    const d = await device(5_000_000n, 7_000_000n, 200_000n);
+    const r = await sell([d.id], new Date("2026-11-10T03:00:00Z"));
+    const before = await monthlySummary(db, owner, { months: 2, now: NOW });
+    await returnDevice(db, staff, r.orderId, d.id, "Khách đổi ý", { now: new Date("2026-12-02T03:00:00Z") });
+
+    const [dec, nov] = await monthlySummary(db, owner, { months: 2, now: NOW });
+    expect(nov).toEqual(before[1]); // sổ tháng 11 không đổi lùi
+    expect(nov).toMatchObject({ devicesSold: 1, devicesReturned: 0, deviceRevenue: 7_000_000n, deviceCost: 5_200_000n, grossProfit: 1_800_000n });
+    expect(dec).toMatchObject({
+      devicesSold: 0,
+      devicesReturned: 1,
+      deviceRevenue: -7_000_000n,
+      returnRevenue: 7_000_000n,
+      deviceCost: -5_200_000n,
+      returnCost: 5_200_000n,
+      grossProfit: -1_800_000n,
+    });
+  });
+
+  it("trả → tân trang thêm → bán lại: giá vốn lần bán cũ không đổi, tổng lãi = lãi lần bán sau", async () => {
+    const d = await device(5_000_000n, 7_000_000n, 200_000n);
+    const first = await sell([d.id], new Date("2026-11-10T03:00:00Z"));
+    await returnDevice(db, staff, first.orderId, d.id, "Lỗi loa", { now: new Date("2026-12-02T03:00:00Z") });
+    // Máy trả về dùng tiếp vòng cũ: chi phí thay loa ghi vào cùng vòng, SAU lúc trả.
+    const cycle = await db.deviceCycle.findFirstOrThrow({ where: { deviceId: d.id } });
+    await db.deviceCost.create({ data: { deviceId: d.id, cycleId: cycle.id, type: "REFURBISH", amount: 300_000n, createdAt: new Date("2026-12-03T03:00:00Z") } });
+    await db.device.update({ where: { id: d.id }, data: { status: "LISTED", listPrice: 8_000_000n } });
+    await sell([d.id], new Date("2026-12-10T03:00:00Z"));
+
+    const [dec, nov] = await monthlySummary(db, owner, { months: 2, now: NOW });
+    expect(nov).toMatchObject({ deviceRevenue: 7_000_000n, deviceCost: 5_200_000n, grossProfit: 1_800_000n });
+    expect(dec).toMatchObject({
+      devicesSold: 1,
+      devicesReturned: 1,
+      deviceRevenue: 1_000_000n,
+      deviceCost: 300_000n, // 5,5tr (bán lại) − 5,2tr (đảo lần bán cũ)
+      returnCost: 5_200_000n,
+      grossProfit: 700_000n,
+    });
+    expect(nov.grossProfit + dec.grossProfit).toBe(8_000_000n - 5_500_000n);
+
+    const sold = await soldDevicesInMonth(db, owner, "2026-11");
+    expect(sold.rows.map((x) => [x.cost, x.returnedAt])).toEqual([[5_200_000n, new Date("2026-12-02T03:00:00Z")]]);
+    expect((await soldDevicesInMonth(db, owner, "2026-12")).rows.map((x) => [x.cost, x.returnedAt])).toEqual([[5_500_000n, null]]);
+    expect((await returnedDevicesInMonth(db, owner, "2026-12")).rows.map((x) => [x.orderId, x.salePrice, x.cost])).toEqual([
+      [first.orderId, 7_000_000n, 5_200_000n],
+    ]);
+    expect((await returnedDevicesInMonth(db, owner, "2026-11")).rows).toEqual([]);
+
+    // Trang đơn dùng cùng quy ước: lãi dòng đã trả không tăng lùi vì tân trang sau trả.
+    const order = await getOrder(db, owner, first.orderId);
+    expect(order?.lines[0]).toMatchObject({ cost: 5_200_000n, profit: 1_800_000n });
+  });
+
+  it("máy bán trước cửa sổ báo cáo, trả trong cửa sổ: vẫn có bút toán âm", async () => {
+    const d = await device(5_000_000n, 7_000_000n);
+    const r = await sell([d.id], new Date("2026-08-10T03:00:00Z"));
+    await returnDevice(db, staff, r.orderId, d.id, "Bảo hành", { now: new Date("2026-12-05T03:00:00Z") });
+    const [dec, nov] = await monthlySummary(db, owner, { months: 2, now: NOW });
+    expect(dec).toMatchObject({ devicesSold: 0, devicesReturned: 1, deviceRevenue: -7_000_000n, grossProfit: -2_000_000n });
+    expect(nov).toMatchObject({ devicesReturned: 0, deviceRevenue: 0n });
+  });
+
   it("staff cannot read profit reports", async () => {
     await expect(monthlySummary(db, staff, { now: NOW })).rejects.toBeInstanceOf(ForbiddenError);
     await expect(stockSummary(db, staff, 30, NOW)).rejects.toBeInstanceOf(ForbiddenError);
     await expect(revenueLedger(db, staff, "2026-12", "2026-12")).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(returnedDevicesInMonth(db, staff, "2026-12")).rejects.toBeInstanceOf(ForbiddenError);
   });
 });
 
@@ -195,5 +265,24 @@ describe("revenueLedger", () => {
     expect(await revenueLedger(db, owner, "2026-11", "2026-11")).toEqual([]);
     expect(await revenueLedger(db, owner, "2026-12", "2026-01")).toBeNull();
     expect(await revenueLedger(db, owner, "2023-01", "2026-12")).toBeNull();
+  });
+
+  it("máy khách trả: thêm dòng âm ở ngày trả, cùng mã đơn; tổng thành tiền = doanh thu thuần", async () => {
+    const d = await device(5_000_000n, 7_000_000n);
+    const soldAt = new Date("2026-11-10T03:00:00Z");
+    const returnedAt = new Date("2026-12-02T03:00:00Z");
+    const r = await sell([d.id], soldAt);
+    await returnDevice(db, staff, r.orderId, d.id, "Khách đổi ý", { now: returnedAt });
+
+    expect((await revenueLedger(db, owner, "2026-11", "2026-11"))?.map((x) => [x.kind, x.date, x.quantity, x.amount])).toEqual([
+      ["sale", soldAt, 1, 7_000_000n],
+    ]);
+    const dec = await revenueLedger(db, owner, "2026-12", "2026-12");
+    expect(dec?.map((x) => [x.kind, x.code, x.date, x.quantity, x.unitPrice, x.amount])).toEqual([
+      ["return", r.code, returnedAt, -1, 7_000_000n, -7_000_000n],
+    ]);
+    const both = await revenueLedger(db, owner, "2026-11", "2026-12");
+    expect(both?.map((x) => x.kind)).toEqual(["sale", "return"]);
+    expect(both?.reduce((s, x) => s + x.amount, 0n)).toBe(0n);
   });
 });
