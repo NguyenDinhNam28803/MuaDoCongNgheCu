@@ -125,6 +125,22 @@ describe("stockSummary", () => {
     expect(s).toMatchObject({ devices: 2, capital: 8_200_000n, listedValue: 11_000_000n });
     expect(s.stale.map((x) => [x.ageDays, x.cost])).toEqual([[40, 5_200_000n]]);
   });
+
+  it("máy mua lại: chỉ tính vốn vòng hiện tại; máy loại/chưa giá không làm sai tổng; kho rỗng = 0", async () => {
+    expect(await stockSummary(db, owner, 30, NOW)).toEqual({ devices: 0, capital: 0n, listedValue: 0n, stale: [] });
+
+    const back = await device(1_000_000n, 2_000_000n, 300_000n);
+    await sell([back.id], new Date(NOW.getTime() - 20 * DAY));
+    await buyBack(back.id, 4_000_000n, 100_000n, new Date(NOW.getTime() - 35 * DAY));
+    const intake = await device(2_000_000n, 9_000_000n);
+    await db.device.update({ where: { id: intake.id }, data: { status: "INTAKE", listPrice: null } });
+    const rejected = await device(7_000_000n, 8_000_000n);
+    await db.device.update({ where: { id: rejected.id }, data: { status: "REJECTED" } });
+
+    const s = await stockSummary(db, owner, 30, NOW);
+    expect(s).toMatchObject({ devices: 2, capital: 6_100_000n, listedValue: 6_000_000n });
+    expect(s.stale.map((x) => [x.id, x.ageDays, x.cost])).toEqual([[back.id, 35, 4_100_000n]]);
+  });
 });
 
 describe("revenueLedger", () => {

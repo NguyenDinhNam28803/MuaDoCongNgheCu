@@ -1,8 +1,8 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createUser, resetDb, testDb as db } from "../../../test/db";
 import type { SessionUser } from "../auth/session";
-import { counterSale, createOnlineOrder } from "./service";
-import { countOrdersByStatus, findSellableDevice, getOrder, getPublicOrder, listOrders } from "./queries";
+import { counterSale, createOnlineOrder, returnDevice } from "./service";
+import { countOrdersByStatus, findSellableDevice, getOrder, getPublicOrder, listOrders, listWarrantiesByPhone } from "./queries";
 
 beforeEach(resetDb);
 afterAll(() => db.$disconnect());
@@ -149,5 +149,30 @@ describe("findSellableDevice", () => {
 
     await counterSale(db, staff, sale([d.id]), { now: NOW });
     expect(await findSellableDevice(db, staff, "490154203237518", NOW)).toEqual({ error: "Máy này đã bán" });
+  });
+});
+
+describe("listWarrantiesByPhone", () => {
+  it("tra theo SĐT (nhập kiểu nào cũng được): còn hạn xếp trước, máy đã trả hết bảo hành; SĐT sai → null", async () => {
+    const a = await listed("490154203237518");
+    const b = await listed("490154203237526");
+    const c = await listed("490154203237534");
+    const first = await counterSale(db, staff, sale([b.id]), { now: NOW });
+    const second = await counterSale(db, staff, sale([a.id]), { now: new Date(NOW.getTime() + 60_000) });
+    await counterSale(db, staff, { ...sale([c.id]), customerPhone: "0987654321" }, { now: NOW });
+    const later = new Date(NOW.getTime() + 86_400_000);
+    await returnDevice(db, owner, first.orderId, b.id, "Khách đổi ý", { now: later });
+
+    const items = await listWarrantiesByPhone(db, staff, "+84 912 345 678", later);
+    expect(items?.map((w) => [w.imei, w.orderCode, w.active, w.returned])).toEqual([
+      ["490154203237518", second.code, true, false],
+      ["490154203237526", first.code, false, true],
+    ]);
+    expect(items?.[0]).toMatchObject({ productName: "iPhone 13", customerName: "Nguyễn Văn A" });
+
+    const expired = await listWarrantiesByPhone(db, staff, "0912345678", new Date(NOW.getTime() + 5 * 365 * 86_400_000));
+    expect(expired?.every((w) => !w.active)).toBe(true);
+    expect(await listWarrantiesByPhone(db, staff, "iphone", later)).toBeNull();
+    expect(await listWarrantiesByPhone(db, staff, "0900000000", later)).toEqual([]);
   });
 });

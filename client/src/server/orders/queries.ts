@@ -357,3 +357,65 @@ export async function findSellableDevice(
     },
   };
 }
+
+export type WarrantyLookupItem = {
+  id: string;
+  orderId: string;
+  orderCode: string;
+  customerName: string;
+  deviceId: string;
+  productName: string;
+  variantLabel: string;
+  imei: string | null;
+  serial: string | null;
+  startsAt: Date;
+  endsAt: Date;
+  /** Khách đã trả máy: bảo hành kết thúc ngày trả (returnDevice đặt endsAt = lúc trả). */
+  returned: boolean;
+  active: boolean;
+};
+
+/**
+ * Tra bảo hành theo SĐT khách (khách gọi hỏi "máy tôi còn bảo hành không?"). Dùng index `Warranty.customerPhone`.
+ * Trả `null` khi chuỗi không phải SĐT hợp lệ — để trang tìm nhanh biết không cần hiện khối bảo hành.
+ * Còn hạn xếp trước, rồi theo ngày hết hạn mới nhất.
+ */
+export async function listWarrantiesByPhone(db: Db, viewer: SessionUser, rawPhone: string, now: Date): Promise<WarrantyLookupItem[] | null> {
+  assertCan(viewer.role, "order.sell");
+  const phone = normalizePhone(rawPhone);
+  if (!phone) return null;
+  const rows = await db.warranty.findMany({
+    where: { customerPhone: phone },
+    orderBy: [{ endsAt: "desc" }, { id: "desc" }],
+    take: 50,
+    select: {
+      id: true,
+      deviceId: true,
+      startsAt: true,
+      endsAt: true,
+      order: {
+        select: { id: true, code: true, customerName: true, items: { where: { returnedAt: { not: null } }, select: { deviceId: true } } },
+      },
+      device: { select: { imei: true, serial: true, variant: { select: variantSelect } } },
+    },
+  });
+  const items = rows.map((w) => {
+    const returned = w.order.items.some((i) => i.deviceId === w.deviceId);
+    return {
+      id: w.id,
+      orderId: w.order.id,
+      orderCode: w.order.code,
+      customerName: w.order.customerName,
+      deviceId: w.deviceId,
+      productName: w.device.variant.product.name,
+      variantLabel: variantLabel(w.device.variant),
+      imei: w.device.imei,
+      serial: w.device.serial,
+      startsAt: w.startsAt,
+      endsAt: w.endsAt,
+      returned,
+      active: !returned && w.endsAt > now,
+    };
+  });
+  return items.sort((a, b) => Number(b.active) - Number(a.active));
+}

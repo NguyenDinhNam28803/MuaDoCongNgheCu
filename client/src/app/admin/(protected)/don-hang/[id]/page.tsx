@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Printer } from "lucide-react";
+import { MessageSquare, Printer } from "lucide-react";
+import { CopyLinkButton } from "@/components/shop/copy-link-button";
 import { buttonVariants } from "@/components/ui/button";
 import { requirePermission } from "@/lib/auth/dal";
 import { CONDITION_LABEL } from "@/lib/device-labels";
 import { formatVnd } from "@/lib/money";
+import { siteUrl } from "@/lib/site-url";
 import {
   CHANNEL_LABEL,
   ORDER_STATUS_LABEL,
@@ -25,6 +27,22 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
     <div className="flex justify-between gap-4 py-1.5 text-sm">
       <dt className="text-muted-foreground">{label}</dt>
       <dd className="text-right">{value}</dd>
+    </div>
+  );
+}
+
+/**
+ * Khách mất link đơn (đóng tab, đổi máy) thường gọi hỏi lại: chép link để dán vào Zalo, hoặc mở tin nhắn SMS soạn sẵn.
+ * Link là bí mật của đơn — chỉ gửi đúng SĐT trong đơn.
+ */
+function ResendLink({ code, phone, url }: { code: string; phone: string; url: string }) {
+  const sms = `sms:${phone}?body=${encodeURIComponent(`Đơn ${code}: xem tình trạng đơn tại ${url}`)}`;
+  return (
+    <div className="flex flex-wrap gap-2">
+      <CopyLinkButton label="Chép link đơn để gửi khách" doneLabel="Đã chép link đơn" url={url} />
+      <a href={sms} className={buttonVariants({ variant: "outline", className: "h-11 gap-2 rounded-xl" })}>
+        <MessageSquare className="size-4" aria-hidden /> Nhắn SMS link đơn
+      </a>
     </div>
   );
 }
@@ -128,6 +146,7 @@ export default async function OrderPage({ params }: PageProps<"/admin/don-hang/[
             <Row label="Link khách xem đơn" value={<Link href={`/don/${o.accessToken}`} className="font-semibold underline">Mở</Link>} />
           )}
         </dl>
+        {o.channel === "ONLINE" && <ResendLink code={o.code} phone={o.customerPhone} url={siteUrl(`/don/${o.accessToken}`)} />}
       </section>
 
       <section aria-labelledby="log-h" className="flex flex-col gap-2">

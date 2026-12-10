@@ -42,10 +42,10 @@ function Card({
   const subDown = typeof sub === "object" && sub?.down;
   return (
     <div className={`flex flex-col gap-1.5 rounded-2xl border p-4 md:px-5 ${hero ? "border-ink bg-ink text-white" : "bg-card"}`}>
-      <span className={`text-[13px] ${hero ? "text-[#c9d1d9]" : "text-muted-foreground"}`}>{label}</span>
+      <span className={`text-[13px] ${hero ? "text-on-ink-muted" : "text-muted-foreground"}`}>{label}</span>
       <span className={`font-mono text-xl font-bold md:text-2xl ${tone === "bad" ? "text-destructive" : hero ? "text-brand-bright" : ""}`}>{value}</span>
       {subText && (
-        <span className={`text-xs ${hero ? "text-[#c9d1d9]" : subDown ? "font-semibold text-warn-ink" : "text-muted-foreground"}`}>{subText}</span>
+        <span className={`text-xs ${hero ? "text-on-ink-muted" : subDown ? "font-semibold text-warn-ink" : "text-muted-foreground"}`}>{subText}</span>
       )}
     </div>
   );
@@ -141,7 +141,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/ba
               <div aria-hidden className="absolute inset-0 flex flex-col justify-between">
                 <span className="border-t border-muted" />
                 <span className="border-t border-muted" />
-                <span className="border-t border-[#9aa5b1]" />
+                <span className="border-t border-faint" />
               </div>
               <ul aria-label="Doanh thu máy theo tháng" className="relative flex h-full items-end gap-1">
                 {chart.map((m) => {
@@ -162,7 +162,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/ba
                         {isSel && <span className="mb-1 font-mono text-[11px] font-bold whitespace-nowrap">{short(m.deviceRevenue)}</span>}
                         <span
                           className={`block w-[70%] max-w-11 rounded-t-[4px] group-hover:brightness-90 ${
-                            isSel ? "bg-brand-ink" : m.month === current ? "bg-[#a8dcc1]" : "bg-brand"
+                            isSel ? "bg-brand-ink" : m.month === current ? "bg-brand-muted" : "bg-brand"
                           }`}
                           style={{ height: `${Math.max(pct, m.deviceRevenue > 0n ? 1 : 0)}%` }}
                         />
@@ -205,7 +205,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/ba
             <ul className="flex flex-col divide-y border-t" aria-label="Máy đã bán trong tháng">
               {sold.map((r) => (
                 <li key={`${r.orderId}-${r.deviceId}`}>
-                  <Link href={`/admin/don-hang/${r.orderId}`} className="flex justify-between gap-3 px-4 py-3 text-sm hover:bg-[#f8faf9] md:px-5">
+                  <Link href={`/admin/don-hang/${r.orderId}`} className="flex justify-between gap-3 px-4 py-3 text-sm hover:bg-subtle md:px-5">
                     <span className="flex min-w-0 flex-col">
                       <span className="font-semibold">{r.name}</span>
                       <span className="text-xs text-muted-foreground">
@@ -244,7 +244,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/ba
               <span className="text-xs text-muted-foreground">Giá trị niêm yết</span>
               <span className="block font-mono text-lg font-bold">{formatVnd(stock.listedValue)}</span>
             </div>
-            <div className={`px-4 py-3.5 md:px-5 ${stock.stale.length ? "bg-[#fffaf3] text-warn-ink" : "bg-card"}`}>
+            <div className={`px-4 py-3.5 md:px-5 ${stock.stale.length ? "bg-warn-wash text-warn-ink" : "bg-card"}`}>
               <span className="text-xs font-semibold">Tồn quá {shop.staleDays} ngày</span>
               <span className={`block font-mono text-lg font-bold ${stock.stale.length ? "" : "text-foreground"}`}>{stock.stale.length}</span>
             </div>
@@ -253,7 +253,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/ba
             <ul className="flex flex-col divide-y" aria-label="Máy tồn lâu">
               {stock.stale.slice(0, 30).map((d) => (
                 <li key={d.id}>
-                  <Link href={`/admin/kho/${d.id}`} className="flex justify-between gap-3 px-4 py-3 text-sm hover:bg-[#f8faf9] md:px-5">
+                  <Link href={`/admin/kho/${d.id}`} className="flex justify-between gap-3 px-4 py-3 text-sm hover:bg-subtle md:px-5">
                     <span className="flex min-w-0 flex-col">
                       <span className="font-semibold">{d.name}</span>
                       <span className="text-xs text-muted-foreground">
@@ -285,7 +285,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/ba
         <div className="overflow-x-auto">
           <table className="w-full min-w-[640px] text-sm">
             <thead>
-              <tr className="border-y bg-[#f8f9fb] text-left text-xs font-bold tracking-wide text-muted-foreground uppercase">
+              <tr className="border-y bg-subtle text-left text-xs font-bold tracking-wide text-muted-foreground uppercase">
                 <th className="px-5 py-2.5">Tháng</th>
                 <th className="px-5 py-2.5 text-right">Máy bán</th>
                 <th className="px-5 py-2.5 text-right">Doanh thu máy</th>
@@ -296,7 +296,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/ba
             </thead>
             <tbody>
               {months.map((m) => (
-                <tr key={m.month} className={`border-b last:border-0 ${m.month === month ? "bg-brand-soft" : "hover:bg-[#f8faf9]"}`}>
+                <tr key={m.month} className={`border-b last:border-0 ${m.month === month ? "bg-brand-soft" : "hover:bg-subtle"}`}>
                   <td className="px-5 py-2.5">
                     <Link href={`/admin/bao-cao?thang=${m.month}`} className="font-mono font-bold underline-offset-2 hover:underline">
                       {monthLabel(m.month)}
