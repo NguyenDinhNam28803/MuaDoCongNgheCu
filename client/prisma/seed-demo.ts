@@ -14,7 +14,7 @@ import "dotenv/config";
 import sharp from "sharp";
 import { createPrismaClient } from "../src/server/db";
 import type { SessionUser } from "../src/server/auth/session";
-import { adjustAccessoryStock } from "../src/server/catalog/stock";
+import { receiveAccessoryLot } from "../src/server/catalog/lots";
 import { checklistFor } from "../src/server/inspection/templates";
 import { finishRefurbish, startInspection, submitInspection, type InspectionInput } from "../src/server/inspection/service";
 import { intakeDevices, type IntakeDeviceInput } from "../src/server/inventory/intake";
@@ -217,9 +217,9 @@ async function main() {
   const [ip13Id] = await intake(ago(75), [ip13], { seller: { name: "Nguyễn Văn An", phone: "0987000001" } });
   await inspect(ip13Id, ip13, ago(74));
 
-  // Phụ kiện có tồn (chủ shop nhập hàng).
-  await adjustAccessoryStock(db, owner, variant("ACC-CL-IP").id, 40);
-  await adjustAccessoryStock(db, owner, variant("ACC-SAC-20W").id, 25);
+  // Phụ kiện có tồn: chủ shop nhập lô có giá nhập (giá vốn FIFO cho báo cáo lãi phụ kiện).
+  await receiveAccessoryLot(db, owner, { variantId: variant("ACC-CL-IP").id, quantity: 40, unitCost: 30_000n, note: "Lô mẫu" }, { now: ago(76) });
+  await receiveAccessoryLot(db, owner, { variantId: variant("ACC-SAC-20W").id, quantity: 25, unitCost: 120_000n, note: "Lô mẫu" }, { now: ago(76) });
 
   await counterSale(
     db,

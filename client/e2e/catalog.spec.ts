@@ -23,16 +23,35 @@ async function createModel(
   await expect(page.getByRole("heading", { name: m.name })).toBeVisible();
 }
 
-test("thêm phụ kiện với giá gõ tắt 150k và nhập thêm tồn", async ({ page }) => {
+test("thêm phụ kiện giá 150k, nhập lô có giá nhập, xuất bớt có lý do", async ({ page }) => {
   await login(page, "0900000000");
   await createModel(page, { name: "Kính cường lực Samsung", brand: "OEM", category: "Phụ kiện", newPrice: "150k", accessory: true });
-  const variant = page.getByRole("listitem").filter({ hasText: "Mặc định" });
+  const variant = page.getByRole("listitem").filter({ hasText: "Mặc định" }).first();
   await expect(variant).toContainText("150.000 ₫");
   await expect(variant).toContainText("Tồn: 0");
 
-  await variant.getByLabel("Số lượng nhập thêm").fill("5");
-  await variant.getByRole("button", { name: "Nhập thêm" }).click();
+  await variant.getByRole("button", { name: "Nhập lô" }).click();
+  const form = variant.getByRole("form", { name: "Nhập lô phụ kiện" });
+  await form.getByLabel("Số lượng nhập").fill("5");
+  await form.getByLabel("Giá nhập mỗi cái").fill("abc");
+  await form.getByRole("button", { name: "Lưu lô nhập" }).click();
+  // Giá rác → báo lỗi, số lượng vẫn giữ.
+  await expect(form.getByRole("alert")).toContainText("Giá không hợp lệ");
+  await expect(form.getByLabel("Số lượng nhập")).toHaveValue("5");
+  await form.getByLabel("Giá nhập mỗi cái").fill("60k");
+  await form.getByRole("button", { name: "Lưu lô nhập" }).click();
   await expect(variant).toContainText("Tồn: 5");
+  const lots = variant.getByRole("list", { name: "Lô nhập còn hàng" });
+  await expect(lots).toContainText("5/5");
+  await expect(lots).toContainText("60.000 ₫/cái");
+
+  await variant.getByRole("button", { name: "Xuất bớt" }).first().click();
+  const out = variant.getByRole("form", { name: "Xuất bớt phụ kiện" });
+  await out.getByLabel("Số lượng xuất").fill("2");
+  await out.getByLabel("Lý do").fill("Vỡ khi vận chuyển");
+  await out.getByRole("button", { name: "Xuất bớt" }).click();
+  await expect(variant).toContainText("Tồn: 3");
+  await expect(lots).toContainText("3/5");
 });
 
 test("sửa giá tham chiếu bằng 7,2tr; giá rác báo lỗi và không lưu", async ({ page }) => {

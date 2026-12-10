@@ -110,6 +110,7 @@ export default async function OrderPage({ params }: PageProps<"/admin/don-hang/[
                   <span className="flex flex-col items-end text-right text-sm">
                     <span className="font-mono">{formatVnd(l.unitPrice * BigInt(l.quantity))}</span>
                     {l.cost !== undefined && <span className="text-xs text-muted-foreground">Vốn {formatVnd(l.cost)}</span>}
+                    {l.costPending && <span className="text-xs text-muted-foreground">Chưa có giá vốn</span>}
                     {l.profit !== undefined && (
                       <span className={`text-xs font-semibold ${l.profit < 0n ? "text-destructive" : "text-brand-ink"}`}>Lãi {formatVnd(l.profit)}</span>
                     )}
@@ -124,7 +125,7 @@ export default async function OrderPage({ params }: PageProps<"/admin/don-hang/[
         </ul>
         <dl className="rounded-2xl border bg-card px-3.5 py-2">
           <Row label="Tổng tiền" value={<span className="font-mono text-base font-extrabold">{formatVnd(o.totalAmount)}</span>} />
-          {o.profit !== undefined && <Row label="Lãi gộp (máy)" value={<span className="font-mono">{formatVnd(o.profit)}</span>} />}
+          {o.profit !== undefined && <Row label="Lãi gộp" value={<span className="font-mono">{formatVnd(o.profit)}</span>} />}
           <Row label="Thanh toán" value={`${PAYMENT_METHOD_LABEL[o.paymentMethod]} · ${PAYMENT_STATUS_LABEL[o.paymentStatus]}`} />
           {o.paidAt && <Row label="Nhận tiền lúc" value={formatDateTime(o.paidAt)} />}
           {o.holdUntil && (o.status === "PENDING" || o.status === "CONFIRMED") && <Row label="Giữ máy đến" value={formatDateTime(o.holdUntil)} />}

@@ -140,10 +140,10 @@ export async function deleteVariant(
   await mapDbErrors(async () => {
     const v = await db.productVariant.findUniqueOrThrow({
       where: { id: variantId },
-      select: { stockQty: true, _count: { select: { devices: true, orderItems: true } } },
+      select: { stockQty: true, _count: { select: { devices: true, orderItems: true, lots: true } } },
     });
-    if (v._count.devices > 0 || v._count.orderItems > 0 || v.stockQty > 0) {
-      throw new CatalogRuleError("Biến thể đã có máy hoặc đơn hàng, chỉ có thể ẩn");
+    if (v._count.devices > 0 || v._count.orderItems > 0 || v._count.lots > 0 || v.stockQty > 0) {
+      throw new CatalogRuleError("Biến thể đã có máy, đơn hàng hoặc lô nhập, chỉ có thể ẩn");
     }
     await db.productVariant.delete({ where: { id: variantId } });
   });
@@ -252,7 +252,7 @@ export async function getProduct(db: Db, productId: string): Promise<ProductDeta
     include: {
       variants: {
         orderBy: { createdAt: "asc" },
-        include: { _count: { select: { devices: true, orderItems: true } } },
+        include: { _count: { select: { devices: true, orderItems: true, lots: true } } },
       },
     },
   });
@@ -286,7 +286,7 @@ export async function getProduct(db: Db, productId: string): Promise<ProductDeta
       archived: v.archived,
       deviceCount: v._count.devices,
       listedDeviceCount: listedBy.get(v.id) ?? 0,
-      canDelete: v._count.devices === 0 && v._count.orderItems === 0 && v.stockQty === 0,
+      canDelete: v._count.devices === 0 && v._count.orderItems === 0 && v._count.lots === 0 && v.stockQty === 0,
     })),
   };
 }
