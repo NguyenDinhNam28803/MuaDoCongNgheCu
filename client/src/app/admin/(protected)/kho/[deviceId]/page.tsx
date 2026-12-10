@@ -22,7 +22,7 @@ const dateTime = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyl
 const STATUS_TONE: Record<DeviceStatus, string> = {
   INTAKE: "bg-muted text-foreground",
   INSPECTING: "bg-warn-soft text-warn-ink",
-  REFURBISHING: "bg-[#e6eef5] text-[#1f4e6b]",
+  REFURBISHING: "bg-steel-soft text-steel-ink",
   LISTED: "bg-brand-soft text-brand-ink",
   RESERVED: "bg-ink text-white",
   SOLD: "bg-muted text-muted-foreground",

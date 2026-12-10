@@ -59,7 +59,7 @@ export default async function QuickSearchPage({ searchParams }: PageProps<"/admi
               <ul aria-label="Máy tìm thấy">
                 {devices.items.slice(0, SHOWN).map((d) => (
                   <li key={d.id} className="border-t">
-                    <Link href={`/admin/kho/${d.id}`} className="flex justify-between gap-3 px-4 py-3 hover:bg-[#f8faf9] md:px-5">
+                    <Link href={`/admin/kho/${d.id}`} className="flex justify-between gap-3 px-4 py-3 hover:bg-subtle md:px-5">
                       <span className="min-w-0">
                         <span className="block font-bold">{d.productName}</span>
                         <span className="text-[13px] text-muted-foreground">
@@ -89,7 +89,7 @@ export default async function QuickSearchPage({ searchParams }: PageProps<"/admi
                 <ul aria-label="Đơn tìm thấy">
                   {orders.items.slice(0, SHOWN).map((o) => (
                     <li key={o.id} className="border-t">
-                      <Link href={`/admin/don-hang/${o.id}`} className="flex justify-between gap-3 px-4 py-3 hover:bg-[#f8faf9] md:px-5">
+                      <Link href={`/admin/don-hang/${o.id}`} className="flex justify-between gap-3 px-4 py-3 hover:bg-subtle md:px-5">
                         <span className="min-w-0">
                           <span className="block font-mono font-bold">{o.code}</span>
                           <span className="text-[13px] text-muted-foreground">

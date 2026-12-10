@@ -120,7 +120,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/admin/
           </div>
           <Link
             href="/admin/bao-cao"
-            className={`rounded-2xl border px-4 py-3.5 ${stock.stale.length ? "border-[#e9c9a3] bg-[#fffaf3] text-warn-ink" : "bg-card"}`}
+            className={`rounded-2xl border px-4 py-3.5 ${stock.stale.length ? "border-warn-line bg-warn-wash text-warn-ink" : "bg-card"}`}
           >
             <span className="text-[13px] font-semibold">Tồn quá {shop.staleDays} ngày</span>
             <span className="block font-mono text-xl font-bold">{stock.stale.length} máy →</span>
@@ -166,7 +166,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/admin/
                 const stale = d.ageDays > shop.staleDays;
                 const margin = d.costPrice !== undefined && d.listPrice ? d.listPrice - d.costPrice : null;
                 return (
-                  <li key={d.id} className="relative border-t first:border-t-0 hover:bg-[#f8faf9]">
+                  <li key={d.id} className="relative border-t first:border-t-0 hover:bg-subtle">
                     <div className={`grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 px-4 py-3 md:px-5 ${grid}`}>
                       <span className="min-w-0">
                         <Link href={`/admin/kho/${d.id}`} className="font-bold after:absolute after:inset-0">

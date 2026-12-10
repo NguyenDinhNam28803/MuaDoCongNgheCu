@@ -34,13 +34,13 @@ export function UserRow({ id, name, phone, roleLabel, isOwner, active, isSelf }:
   const error = toggleState.error ?? pwState.error;
 
   return (
-    <li className={`flex flex-col gap-3 border-t px-4 py-3.5 first:border-t-0 md:px-5 ${showPw ? "bg-[#f8faf9]" : ""}`}>
+    <li className={`flex flex-col gap-3 border-t px-4 py-3.5 first:border-t-0 md:px-5 ${showPw ? "bg-subtle" : ""}`}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 md:grid md:grid-cols-[2fr_1fr_1fr_auto]">
         <span className="flex min-w-0 flex-1 items-center gap-3">
           <span
             aria-hidden
             className={`inline-flex size-9 shrink-0 items-center justify-center rounded-full text-[13px] font-bold text-white ${
-              !active ? "bg-[#9aa5b1]" : isOwner ? "bg-brand" : "bg-ink"
+              !active ? "bg-faint" : isOwner ? "bg-brand" : "bg-ink"
             }`}
           >
             {initials(name)}
