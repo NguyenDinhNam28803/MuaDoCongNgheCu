@@ -47,9 +47,9 @@ export default async function AdminHomePage() {
   const todoCount = (pending > 0 ? 1 : 0) + (stale > 0 ? 1 : 0) + (p.intake > 0 ? 1 : 0);
 
   const steps = [
-    { n: "01", label: "Mới nhập", hint: "chờ kiểm định", value: p.intake, href: "/admin/kho?tab=processing" },
-    { n: "02", label: "Kiểm định", hint: "đang kiểm tra", value: p.inspecting, href: "/admin/kho?tab=processing" },
-    { n: "03", label: "Tân trang", hint: "vệ sinh, thay pin", value: p.refurbishing, href: "/admin/kho?tab=processing" },
+    { n: "01", label: "Mới nhập", hint: "chờ kiểm định", value: p.intake, href: "/admin/kho?tab=processing&step=intake" },
+    { n: "02", label: "Kiểm định", hint: "đang kiểm tra", value: p.inspecting, href: "/admin/kho?tab=processing&step=inspecting" },
+    { n: "03", label: "Tân trang", hint: "vệ sinh, thay pin", value: p.refurbishing, href: "/admin/kho?tab=processing&step=refurbishing" },
     { n: "04", label: "Đang bán", hint: "website + quầy", value: p.listed, href: "/admin/kho?tab=listed", on: true },
     { n: "05", label: "Đang giữ", hint: "khách đã đặt", value: p.reserved, href: "/admin/kho?tab=reserved" },
     { n: "06", label: "Đã bán", hint: "tổng cộng", value: p.sold, href: "/admin/kho?tab=sold" },
@@ -87,7 +87,7 @@ export default async function AdminHomePage() {
       icon: ClipboardCheck,
       title: `${p.intake} máy chờ kiểm định`,
       desc: "Máy mới nhập hoặc khách trả về, cần kiểm định trước khi lên kệ.",
-      action: { label: "Kiểm định", href: "/admin/kho?tab=processing" },
+      action: { label: "Kiểm định", href: "/admin/kho?tab=processing&step=intake" },
     },
   ].filter((t): t is Exclude<typeof t, false> => Boolean(t));
 

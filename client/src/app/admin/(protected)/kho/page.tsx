@@ -9,7 +9,17 @@ import { CONDITION_LABEL, STATUS_LABEL, shortId } from "@/lib/device-labels";
 import { formatVnd } from "@/lib/money";
 import { can } from "@/server/auth/permissions";
 import { prisma } from "@/server/db";
-import { INVENTORY_TABS, PAGE_SIZE, countDevicesByTab, listDevices, type InventoryTab } from "@/server/inventory/queries";
+import {
+  INVENTORY_TABS,
+  PAGE_SIZE,
+  PROCESSING_STEPS,
+  countDevicesByTab,
+  countPipeline,
+  isProcessingStep,
+  listDevices,
+  type InventoryTab,
+  type ProcessingStep,
+} from "@/server/inventory/queries";
 import { stockSummary } from "@/server/reports/queries";
 import { getShopInfo } from "@/server/shop/settings";
 import { parsePageParam } from "@/lib/page-param";
@@ -24,6 +34,12 @@ const TAB_LABEL: Record<InventoryTab, string> = {
   rejected: "Loại bỏ",
 };
 
+const STEP_LABEL: Record<ProcessingStep, string> = {
+  intake: "Mới nhập / khách trả",
+  inspecting: "Đang kiểm định",
+  refurbishing: "Tân trang",
+};
+
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
 
 export default async function InventoryPage({ searchParams }: PageProps<"/admin/kho">) {
@@ -31,20 +47,23 @@ export default async function InventoryPage({ searchParams }: PageProps<"/admin/
   const sp = await searchParams;
   const tabParam = one(sp.tab);
   const tab: InventoryTab = INVENTORY_TABS.includes(tabParam as InventoryTab) ? (tabParam as InventoryTab) : "listed";
+  const stepParam = one(sp.step);
+  const step = tab === "processing" && isProcessingStep(stepParam) ? stepParam : undefined;
   const q = one(sp.q) ?? "";
   const page = parsePageParam(one(sp.page));
   const showSummary = can(user.role, "report.viewProfit");
 
   const shop = await getShopInfo(prisma);
-  const [{ items, total }, counts, stock] = await Promise.all([
-    listDevices(prisma, user, { tab, q, page }),
+  const [{ items, total }, counts, stock, pipeline] = await Promise.all([
+    listDevices(prisma, user, { tab, step, q, page }),
     countDevicesByTab(prisma),
     showSummary ? stockSummary(prisma, user, shop.staleDays) : Promise.resolve(null),
+    tab === "processing" ? countPipeline(prisma) : Promise.resolve(null),
   ]);
   const showCost = items.some((d) => d.costPrice !== undefined);
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const href = (p: number) =>
-    `/admin/kho?${new URLSearchParams({ tab, ...(q && { q }), page: String(p) })}`;
+    `/admin/kho?${new URLSearchParams({ tab, ...(step && { step }), ...(q && { q }), page: String(p) })}`;
   const unsold = counts.processing + counts.listed + counts.reserved;
   const grid = showCost
     ? "md:grid-cols-[2.2fr_1.3fr_1.2fr_1fr_1fr_0.9fr_0.8fr_24px]"
@@ -69,6 +88,21 @@ export default async function InventoryPage({ searchParams }: PageProps<"/admin/
         label="Trạng thái kho"
         items={INVENTORY_TABS.map((t) => ({ href: `/admin/kho?tab=${t}`, label: TAB_LABEL[t], count: counts[t], active: t === tab }))}
       />
+
+      {pipeline && (
+        <FilterChips
+          label="Bước xử lý"
+          items={[
+            { href: "/admin/kho?tab=processing", label: "Tất cả", count: counts.processing, active: !step },
+            ...PROCESSING_STEPS.map((s) => ({
+              href: `/admin/kho?tab=processing&step=${s}`,
+              label: STEP_LABEL[s],
+              count: pipeline[s],
+              active: s === step,
+            })),
+          ]}
+        />
+      )}
 
       {stock && (
         <section aria-label="Tóm tắt toàn kho" className="grid grid-cols-2 gap-2.5 md:gap-3.5 lg:grid-cols-4">
@@ -97,6 +131,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/admin/
       <section aria-label="Danh sách máy" className="overflow-hidden rounded-2xl border bg-card">
         <form method="get" className="flex gap-2 border-b p-3 md:px-4">
           <input type="hidden" name="tab" value={tab} />
+          {step && <input type="hidden" name="step" value={step} />}
           <label className="relative flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-[18px] -translate-y-1/2 text-muted-foreground" aria-hidden />
             <Input

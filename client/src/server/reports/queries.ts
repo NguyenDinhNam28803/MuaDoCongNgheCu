@@ -11,7 +11,7 @@ import type { Db } from "../db";
 import { assertCan } from "../auth/permissions";
 import type { SessionUser } from "../auth/session";
 import { variantLabel } from "../catalog/products";
-import { IN_STOCK_STATUSES } from "../inventory/queries";
+import { IN_STOCK_STATUSES, staleWhere } from "../inventory/queries";
 import { inventoryAgeDays } from "./profit";
 
 const TZ = "Asia/Ho_Chi_Minh";
@@ -181,46 +181,53 @@ export type StockSummary = {
   }[];
 };
 
-/** Tiền đang nằm trong kho + máy tồn quá `staleDays` ngày (tính từ lúc nhập vòng hiện tại). */
+/**
+ * Tiền đang nằm trong kho + máy tồn quá `staleDays` ngày (tính từ lúc nhập vòng hiện tại).
+ * Tổng (số máy, vốn, giá niêm yết) tính bằng một truy vấn SQL tổng hợp — không tải cả kho vào bộ nhớ; chỉ danh sách
+ * máy tồn lâu được tải từng dòng, lọc bằng đúng `staleWhere` mà Tổng quan dùng để đếm (`countStale`), nên hai nơi luôn khớp.
+ * Mỗi máy có tối đa một vòng đang mở (partial unique `DeviceCycle_one_open_per_device`) nên JOIN không nhân đôi dòng.
+ */
 export async function stockSummary(db: Db, viewer: SessionUser, staleDays: number, now: Date = new Date()): Promise<StockSummary> {
   assertCan(viewer.role, "report.viewProfit");
-  const devices = await db.device.findMany({
-    where: { status: { in: IN_STOCK_STATUSES } },
-    select: {
-      id: true,
-      imei: true,
-      serial: true,
-      status: true,
-      listPrice: true,
-      createdAt: true,
-      variant: { select: { storage: true, ram: true, color: true, product: { select: { name: true } } } },
-      cycles: { where: { endedAt: null }, take: 1, select: { costPrice: true, startedAt: true, costs: { select: { amount: true } } } },
-    },
+  const statuses: string[] = IN_STOCK_STATUSES;
+  const [totalsRows, staleDevices] = await Promise.all([
+    db.$queryRaw<{ devices: bigint; capital: bigint; listed_value: bigint }[]>`
+      SELECT COUNT(*)::bigint AS devices,
+             COALESCE(SUM(c."costPrice" + COALESCE(e.amount, 0)), 0)::bigint AS capital,
+             COALESCE(SUM(d."listPrice") FILTER (WHERE d.status IN ('LISTED', 'RESERVED')), 0)::bigint AS listed_value
+      FROM "Device" d
+      LEFT JOIN "DeviceCycle" c ON c."deviceId" = d.id AND c."endedAt" IS NULL
+      LEFT JOIN (SELECT "cycleId", SUM(amount) AS amount FROM "DeviceCost" GROUP BY "cycleId") e ON e."cycleId" = c.id
+      WHERE d.status::text = ANY(${statuses}::text[])`,
+    db.device.findMany({
+      where: staleWhere(staleDays, now),
+      select: {
+        id: true,
+        imei: true,
+        serial: true,
+        status: true,
+        listPrice: true,
+        variant: { select: { storage: true, ram: true, color: true, product: { select: { name: true } } } },
+        cycles: { where: { endedAt: null }, take: 1, select: { costPrice: true, startedAt: true, costs: { select: { amount: true } } } },
+      },
+    }),
+  ]);
+  const totals = totalsRows[0];
+  const stale: StockSummary["stale"] = staleDevices.map((d) => {
+    const c = d.cycles[0]; // staleWhere bảo đảm có vòng đang mở
+    return {
+      id: d.id,
+      name: `${d.variant.product.name} ${variantLabel(d.variant)}`,
+      imei: d.imei,
+      serial: d.serial,
+      status: d.status,
+      ageDays: inventoryAgeDays(c.startedAt, now),
+      listPrice: d.listPrice,
+      cost: c.costPrice + c.costs.reduce((s, x) => s + x.amount, 0n),
+    };
   });
-  let capital = 0n;
-  let listedValue = 0n;
-  const stale: StockSummary["stale"] = [];
-  for (const d of devices) {
-    const c = d.cycles[0];
-    const cost = (c?.costPrice ?? 0n) + (c?.costs ?? []).reduce((s, x) => s + x.amount, 0n);
-    capital += cost;
-    if ((d.status === "LISTED" || d.status === "RESERVED") && d.listPrice) listedValue += d.listPrice;
-    const ageDays = inventoryAgeDays(c?.startedAt ?? d.createdAt, now);
-    if (ageDays > staleDays) {
-      stale.push({
-        id: d.id,
-        name: `${d.variant.product.name} ${variantLabel(d.variant)}`,
-        imei: d.imei,
-        serial: d.serial,
-        status: d.status,
-        ageDays,
-        listPrice: d.listPrice,
-        cost,
-      });
-    }
-  }
   stale.sort((a, b) => b.ageDays - a.ageDays || (a.id < b.id ? -1 : 1));
-  return { devices: devices.length, capital, listedValue, stale };
+  return { devices: Number(totals.devices), capital: totals.capital, listedValue: totals.listed_value, stale };
 }
 
 export type LedgerRow = {

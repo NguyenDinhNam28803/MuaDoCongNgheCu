@@ -107,6 +107,18 @@ describe("listDevices", () => {
     expect((await listDevices(db, owner, { tab: "processing" }, NOW)).total).toBe(2);
   });
 
+  it("step lọc nhóm con của Đang xử lý, khớp số của countPipeline; bị bỏ qua ở tab khác", async () => {
+    await device({ status: "INTAKE", imei: "356938035643809" });
+    await device({ status: "RETURNED" });
+    await device({ status: "REFURBISHING", imei: "353918053915326" });
+    const p = await countPipeline(db, NOW);
+    const total = async (step: "intake" | "inspecting" | "refurbishing") =>
+      (await listDevices(db, owner, { tab: "processing", step }, NOW)).total;
+    expect([await total("intake"), await total("inspecting"), await total("refurbishing")]).toEqual([p.intake, p.inspecting, p.refurbishing]);
+    expect([p.intake, p.inspecting, p.refurbishing]).toEqual([2, 0, 1]);
+    expect((await listDevices(db, owner, { tab: "listed", step: "intake" }, NOW)).total).toBe(0);
+  });
+
   it("searches by the last digits of IMEI or by model name", async () => {
     await device();
     expect((await listDevices(db, owner, { tab: "listed", q: "7518" }, NOW)).total).toBe(1);
