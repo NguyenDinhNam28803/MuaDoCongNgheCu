@@ -3,6 +3,7 @@ import { createUser, resetDb, testDb as db, TEST_OWNER } from "../../../test/db"
 import { ForbiddenError } from "../auth/permissions";
 import type { SessionUser } from "../auth/session";
 import { counterSale, returnDevice } from "../orders/service";
+import { setOpeningLotCost } from "../catalog/lots";
 import { monthlySummary, revenueLedger, soldDevicesInMonth, stockSummary, vnMonth, vnMonthRange } from "./queries";
 
 beforeEach(resetDb);
@@ -12,6 +13,7 @@ const owner = TEST_OWNER as SessionUser;
 let staff: SessionUser;
 let variantId: string;
 let accessoryId: string;
+let openingLotId: string;
 let seq = 0;
 const NOW = new Date("2026-12-20T05:00:00Z");
 const DAY = 86_400_000;
@@ -29,6 +31,15 @@ beforeEach(async () => {
     include: { variants: true },
   });
   accessoryId = a.variants[0].id;
+  // Lô tồn đầu kỳ 2 cái chưa có giá (cũ nhất → bán trước), rồi lô 8 cái giá 100k.
+  openingLotId = (
+    await db.accessoryLot.create({
+      data: { variantId: accessoryId, receivedQty: 2, remainingQty: 2, isOpening: true, createdAt: new Date("2026-09-01T00:00:00Z") },
+    })
+  ).id;
+  await db.accessoryLot.create({
+    data: { variantId: accessoryId, receivedQty: 8, remainingQty: 8, unitCost: 100_000n, createdAt: new Date("2026-09-02T00:00:00Z") },
+  });
 });
 
 async function device(cost: bigint, price: bigint, extra = 0n, startedAt?: Date) {
@@ -63,7 +74,7 @@ describe("vnMonth / vnMonthRange", () => {
 });
 
 describe("monthlySummary", () => {
-  it("revenue, cost of the sold cycle, profit per VN month; excludes returns; accessories revenue only", async () => {
+  it("revenue, cost of the sold cycle, profit per VN month; excludes returns; accessory from an unpriced lot = uncosted", async () => {
     // Bán 23:30 ngày 30/11 giờ VN → tháng 11; bán 00:30 ngày 1/12 giờ VN → tháng 12.
     const lateNov = await device(5_000_000n, 7_000_000n);
     await sell([lateNov.id], new Date("2026-11-30T16:30:00Z"));
@@ -86,10 +97,32 @@ describe("monthlySummary", () => {
       deviceRevenue: 15_000_000n,
       accessoryRevenue: 500_000n,
       deviceCost: 6_500_000n + 4_300_000n,
+      accessoryCostedRevenue: 0n,
+      accessoryCost: 0n,
+      accessoryProfit: 0n,
+      accessoryUncostedRevenue: 500_000n,
       grossProfit: 15_000_000n - 10_800_000n,
     });
     expect(nov).toMatchObject({ month: "2026-11", devicesSold: 1, deviceRevenue: 7_000_000n, deviceCost: 5_000_000n, grossProfit: 2_000_000n });
     expect(oct).toMatchObject({ month: "2026-10", devicesSold: 0, deviceRevenue: 0n, grossProfit: 0n });
+  });
+
+  it("lãi phụ kiện FIFO: dòng lấy cả lô chưa giá + lô có giá chưa tính lãi; nhập giá lô đầu kỳ thì tháng cũ tự cập nhật", async () => {
+    // Tháng 11: 3 cái = 2 từ lô đầu kỳ (chưa giá) + 1 từ lô 100k → cả dòng chưa có giá vốn.
+    await sell([], new Date("2026-11-10T03:00:00Z"), [{ variantId: accessoryId, quantity: 3 }]);
+    // Tháng 12: 2 cái từ lô 100k → doanh thu 500k, giá vốn 200k, lãi 300k cộng vào lãi gộp.
+    await sell([], new Date("2026-12-05T03:00:00Z"), [{ variantId: accessoryId, quantity: 2 }]);
+
+    let [dec, nov] = await monthlySummary(db, owner, { months: 2, now: NOW });
+    expect(nov).toMatchObject({ accessoryRevenue: 750_000n, accessoryCostedRevenue: 0n, accessoryUncostedRevenue: 750_000n, grossProfit: 0n });
+    expect(dec).toMatchObject({ accessoryRevenue: 500_000n, accessoryCost: 200_000n, accessoryProfit: 300_000n, grossProfit: 300_000n });
+    expect(await stockSummary(db, owner, 30, NOW)).toMatchObject({ accessoryCapital: 500_000n, unpricedLots: 1 });
+
+    await setOpeningLotCost(db, owner, openingLotId, 50_000n);
+    [dec, nov] = await monthlySummary(db, owner, { months: 2, now: NOW });
+    expect(nov).toMatchObject({ accessoryCostedRevenue: 750_000n, accessoryCost: 200_000n, accessoryProfit: 550_000n, accessoryUncostedRevenue: 0n });
+    expect(dec).toMatchObject({ accessoryProfit: 300_000n });
+    expect(await stockSummary(db, owner, 30, NOW)).toMatchObject({ unpricedLots: 0 });
   });
 
   it("staff cannot read profit reports", async () => {
@@ -127,7 +160,14 @@ describe("stockSummary", () => {
   });
 
   it("máy mua lại: chỉ tính vốn vòng hiện tại; máy loại/chưa giá không làm sai tổng; kho rỗng = 0", async () => {
-    expect(await stockSummary(db, owner, 30, NOW)).toEqual({ devices: 0, capital: 0n, listedValue: 0n, stale: [] });
+    expect(await stockSummary(db, owner, 30, NOW)).toEqual({
+      devices: 0,
+      capital: 0n,
+      listedValue: 0n,
+      accessoryCapital: 800_000n, // lô 8 × 100k; lô đầu kỳ chưa giá không tính
+      unpricedLots: 1,
+      stale: [],
+    });
 
     const back = await device(1_000_000n, 2_000_000n, 300_000n);
     await sell([back.id], new Date(NOW.getTime() - 20 * DAY));

@@ -114,14 +114,34 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/ba
         <div className="grid grid-cols-2 gap-2.5 md:gap-3.5 lg:grid-cols-4">
           <Card label="Doanh thu máy" value={formatVnd(sel.deviceRevenue)} sub={delta(sel.deviceRevenue, prev?.deviceRevenue)} />
           <Card
-            label="Lãi gộp máy"
+            label="Lãi gộp"
             value={formatVnd(sel.grossProfit)}
             sub={delta(sel.grossProfit, prev?.grossProfit)}
             tone={sel.grossProfit < 0n ? "bad" : "hero"}
           />
           <Card label="Máy đã bán" value={String(sel.devicesSold)} sub={prev ? `Tháng trước: ${prev.devicesSold}` : null} />
-          <Card label="Doanh thu phụ kiện" value={formatVnd(sel.accessoryRevenue)} sub="Chưa tính lãi (chưa có giá vốn)" />
+          <Card
+            label="Phụ kiện"
+            value={formatVnd(sel.accessoryRevenue)}
+            sub={
+              sel.accessoryUncostedRevenue > 0n
+                ? `Lãi ${formatVnd(sel.accessoryProfit)} · ${formatVnd(sel.accessoryUncostedRevenue)} chưa có giá vốn`
+                : `Lãi ${formatVnd(sel.accessoryProfit)}`
+            }
+          />
         </div>
+        <p className="text-xs text-muted-foreground">
+          Lãi gộp = lãi máy + lãi phụ kiện đã có giá vốn (giá nhập của đúng lô đã bán, lô cũ bán trước).
+        </p>
+        {stock.unpricedLots > 0 && (
+          <p role="status" className="rounded-xl border border-warn-soft bg-warn-wash px-4 py-3 text-sm text-warn-ink">
+            <span className="font-semibold">{stock.unpricedLots} lô phụ kiện tồn đầu kỳ chưa nhập giá vốn</span> — phụ kiện bán từ các lô này
+            chưa tính vào lãi.{" "}
+            <Link href="/admin/catalog" className="font-semibold underline underline-offset-2">
+              Nhập giá ở Catalog
+            </Link>
+          </p>
+        )}
       </section>
 
       <Panel
@@ -241,10 +261,14 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/ba
               <span className="block font-mono text-lg font-bold">{formatVnd(stock.capital)}</span>
             </div>
             <div className="bg-card px-4 py-3.5 md:px-5">
+              <span className="text-xs text-muted-foreground">Vốn phụ kiện trong kho</span>
+              <span className="block font-mono text-lg font-bold">{formatVnd(stock.accessoryCapital)}</span>
+            </div>
+            <div className="bg-card px-4 py-3.5 md:px-5">
               <span className="text-xs text-muted-foreground">Giá trị niêm yết</span>
               <span className="block font-mono text-lg font-bold">{formatVnd(stock.listedValue)}</span>
             </div>
-            <div className={`px-4 py-3.5 md:px-5 ${stock.stale.length ? "bg-warn-wash text-warn-ink" : "bg-card"}`}>
+            <div className={`col-span-2 px-4 py-3.5 md:px-5 ${stock.stale.length ? "bg-warn-wash text-warn-ink" : "bg-card"}`}>
               <span className="text-xs font-semibold">Tồn quá {shop.staleDays} ngày</span>
               <span className={`block font-mono text-lg font-bold ${stock.stale.length ? "" : "text-foreground"}`}>{stock.stale.length}</span>
             </div>
@@ -283,15 +307,16 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/ba
         }
       >
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] text-sm">
+          <table className="w-full min-w-[760px] text-sm">
             <thead>
               <tr className="border-y bg-subtle text-left text-xs font-bold tracking-wide text-muted-foreground uppercase">
                 <th className="px-5 py-2.5">Tháng</th>
                 <th className="px-5 py-2.5 text-right">Máy bán</th>
                 <th className="px-5 py-2.5 text-right">Doanh thu máy</th>
-                <th className="px-5 py-2.5 text-right">Giá vốn</th>
-                <th className="px-5 py-2.5 text-right">Lãi gộp</th>
+                <th className="px-5 py-2.5 text-right">Giá vốn máy</th>
                 <th className="px-5 py-2.5 text-right">Phụ kiện</th>
+                <th className="px-5 py-2.5 text-right">Lãi phụ kiện</th>
+                <th className="px-5 py-2.5 text-right">Lãi gộp</th>
               </tr>
             </thead>
             <tbody>
@@ -305,15 +330,21 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/ba
                   <td className="px-5 py-2.5 text-right font-mono">{m.devicesSold}</td>
                   <td className="px-5 py-2.5 text-right font-mono">{formatVnd(m.deviceRevenue)}</td>
                   <td className="px-5 py-2.5 text-right font-mono text-muted-foreground">{formatVnd(m.deviceCost)}</td>
-                  <td className={`px-5 py-2.5 text-right font-mono font-bold ${m.grossProfit < 0n ? "text-destructive" : ""}`}>{formatVnd(m.grossProfit)}</td>
                   <td className="px-5 py-2.5 text-right font-mono">{formatVnd(m.accessoryRevenue)}</td>
+                  <td className="px-5 py-2.5 text-right font-mono">
+                    {formatVnd(m.accessoryProfit)}
+                    {m.accessoryUncostedRevenue > 0n && (
+                      <span className="block text-[11px] text-warn-ink">{formatVnd(m.accessoryUncostedRevenue)} chưa có giá vốn</span>
+                    )}
+                  </td>
+                  <td className={`px-5 py-2.5 text-right font-mono font-bold ${m.grossProfit < 0n ? "text-destructive" : ""}`}>{formatVnd(m.grossProfit)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
         <p className="border-t px-5 py-3.5 text-xs text-muted-foreground">
-          Máy khách trả không tính. Giá vốn = giá nhập + chi phí của đúng lần nhập đã bán. Phụ kiện chưa có giá vốn nên không tính vào lãi.
+          Máy khách trả không tính. Giá vốn máy = giá nhập + chi phí của đúng lần nhập đã bán. Giá vốn phụ kiện = giá của lô đã lấy hàng (lô nhập trước bán trước); phụ kiện bán từ lô chưa có giá không tính vào lãi cho tới khi nhập giá.
         </p>
       </Panel>
     </div>

@@ -45,9 +45,11 @@ export type OrderLine = {
   unitPrice: bigint;
   released: boolean;
   returnedAt: Date | null;
-  /** Chỉ khi người xem có quyền xem giá vốn (máy, theo đúng vòng đã bán). */
+  /** Chỉ khi người xem có quyền xem giá vốn: máy theo đúng vòng đã bán; phụ kiện theo lô FIFO. */
   cost?: bigint;
   profit?: bigint;
+  /** Phụ kiện lấy (một phần) từ lô chưa có giá vốn — chưa tính được lãi. Chỉ cho người xem được giá vốn. */
+  costPending?: true;
 };
 
 export type OrderDetail = OrderListItem & {
@@ -147,6 +149,7 @@ export async function listOrders(
 }
 
 const variantSelect = { storage: true, ram: true, color: true, product: { select: { name: true } } } as const;
+const lotUseSelect = { select: { quantity: true, lot: { select: { unitCost: true } } } } as const;
 const cycleSelect = { select: { costPrice: true, costs: { select: { type: true, amount: true } } } } as const;
 
 export async function getOrder(db: Db, viewer: SessionUser, id: string): Promise<OrderDetail | null> {
@@ -163,6 +166,8 @@ export async function getOrder(db: Db, viewer: SessionUser, id: string): Promise
           variant: { select: variantSelect },
           // Nhân viên: không select giá vốn (kiểu vẫn là kiểu đầy đủ, giá trị là undefined).
           cycle: (showCost ? cycleSelect : false) as typeof cycleSelect,
+          // Phụ kiện: lượt lấy lô (giá vốn FIFO) — cũng chỉ khi được xem giá vốn.
+          lotUses: (showCost ? lotUseSelect : false) as typeof lotUseSelect,
         },
       },
       warranties: { select: { deviceId: true, startsAt: true, endsAt: true } },
@@ -189,12 +194,24 @@ export async function getOrder(db: Db, viewer: SessionUser, id: string): Promise
       released: it.releasedAt !== null,
       returnedAt: it.returnedAt,
     };
-    // Lãi chỉ tính cho máy (phụ kiện chưa có giá vốn theo lô) và chỉ khi dòng không bị trả.
+    // Lãi chỉ cộng vào đơn khi dòng không bị trả.
     if (showCost && it.cycle) {
       const g = grossProfit({ salePrice: it.unitPrice, costPrice: it.cycle.costPrice, costs: it.cycle.costs });
       line.cost = g.totalCost;
       line.profit = g.profit;
       if (!it.returnedAt && o.status === "COMPLETED") profit += g.profit;
+    } else if (showCost && !it.deviceId) {
+      // Phụ kiện: có lãi khi MỌI cái trong dòng lấy từ lô đã có giá (cùng quy ước với báo cáo tháng).
+      const uses = it.lotUses ?? [];
+      const pricedQty = uses.reduce((n, u) => n + (u.lot.unitCost === null ? 0 : u.quantity), 0);
+      if (pricedQty === it.quantity) {
+        const cost = uses.reduce((sum, u) => sum + BigInt(u.quantity) * u.lot.unitCost!, 0n);
+        line.cost = cost;
+        line.profit = it.unitPrice * BigInt(it.quantity) - cost;
+        if (o.status === "COMPLETED") profit += line.profit;
+      } else {
+        line.costPending = true;
+      }
     }
     return line;
   });
