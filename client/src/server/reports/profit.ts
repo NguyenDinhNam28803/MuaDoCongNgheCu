@@ -36,3 +36,11 @@ const DAY_MS = 86_400_000;
 export function inventoryAgeDays(since: Date, now: Date = new Date()): number {
   return Math.max(0, Math.floor((now.getTime() - since.getTime()) / DAY_MS));
 }
+
+/**
+ * Chi phí của vòng tính cho MỘT lần bán: dòng đã trả chỉ lấy chi phí ghi trước lúc trả (tân trang sau khi trả thuộc
+ * lần bán sau). Dùng chung cho báo cáo và trang đơn để hai nơi luôn cùng một con số.
+ */
+export function costsForSale<C extends { createdAt: Date }>(costs: C[], returnedAt: Date | null): C[] {
+  return returnedAt ? costs.filter((c) => c.createdAt <= returnedAt) : costs;
+}
