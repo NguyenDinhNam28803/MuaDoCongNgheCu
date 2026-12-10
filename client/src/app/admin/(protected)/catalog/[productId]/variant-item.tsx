@@ -2,19 +2,19 @@
 
 import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { formatVnd } from "@/lib/money";
 import type { VariantDetail } from "@/server/catalog/products";
+import type { AccessoryLotView } from "@/server/catalog/lots";
 import {
-  adjustStockAction,
   deleteVariantAction,
   setVariantArchivedAction,
   updateVariantAction,
   type FormState,
 } from "../actions";
 import { FormError, VariantFields } from "../fields";
+import { AccessoryStock } from "./accessory-stock";
 
-export function VariantItem({ productId, v }: { productId: string; v: VariantDetail }) {
+export function VariantItem({ productId, v, lots }: { productId: string; v: VariantDetail; lots: AccessoryLotView[] }) {
   const [editing, setEditing] = useState(false);
 
   const [editState, editAction, saving] = useActionState<FormState, FormData>(async (prev, fd) => {
@@ -29,10 +29,6 @@ export function VariantItem({ productId, v }: { productId: string; v: VariantDet
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleteState, deleteAction, deleting] = useActionState<FormState, FormData>(
     () => deleteVariantAction(productId, v.id),
-    {},
-  );
-  const [stockState, stockAction, adjusting] = useActionState<FormState, FormData>(
-    adjustStockAction.bind(null, productId, v.id),
     {},
   );
 
@@ -64,27 +60,7 @@ export function VariantItem({ productId, v }: { productId: string; v: VariantDet
         </div>
       </div>
 
-      {!v.isSerialized && (
-        <form action={stockAction} className="flex flex-wrap items-center gap-2">
-          <Input
-            name="qty"
-            type="number"
-            inputMode="numeric"
-            min={1}
-            step={1}
-            required
-            aria-label="Số lượng nhập thêm"
-            className="h-10 w-24"
-          />
-          <Button type="submit" name="op" value="in" size="sm" disabled={adjusting} className="h-10">
-            Nhập thêm
-          </Button>
-          <Button type="submit" name="op" value="out" size="sm" variant="outline" disabled={adjusting} className="h-10">
-            Xuất bớt
-          </Button>
-          <FormError error={stockState.error} />
-        </form>
-      )}
+      {!v.isSerialized && <AccessoryStock productId={productId} variantId={v.id} lots={lots} />}
 
       <div className="flex flex-wrap gap-2">
         <Button type="button" size="sm" variant="ghost" onClick={() => setEditing((e) => !e)}>

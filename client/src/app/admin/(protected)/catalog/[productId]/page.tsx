@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requirePermission } from "@/lib/auth/dal";
 import { prisma } from "@/server/db";
+import { listAccessoryLots } from "@/server/catalog/lots";
 import { getProduct } from "@/server/catalog/products";
 import { AddVariantForm } from "./add-variant-form";
 import { ProductForm } from "./product-form";
@@ -11,10 +12,15 @@ import { VariantItem } from "./variant-item";
 export const metadata: Metadata = { title: "Sửa model" };
 
 export default async function ProductPage({ params }: PageProps<"/admin/catalog/[productId]">) {
-  await requirePermission("catalog.manage");
+  const user = await requirePermission("catalog.manage");
   const { productId } = await params;
   const product = await getProduct(prisma, productId);
   if (!product) notFound();
+  const lots = await listAccessoryLots(
+    prisma,
+    user,
+    product.variants.filter((v) => !v.isSerialized).map((v) => v.id),
+  );
 
   // Model là phụ kiện nếu mọi biến thể đều quản lý theo số lượng.
   const isSerialized = product.variants.length === 0 || product.variants.some((v) => v.isSerialized);
@@ -30,7 +36,7 @@ export default async function ProductPage({ params }: PageProps<"/admin/catalog/
         <h2 className="font-medium">Biến thể</h2>
         <ul className="flex flex-col gap-2">
           {product.variants.map((v) => (
-            <VariantItem key={v.id} productId={product.id} v={v} />
+            <VariantItem key={v.id} productId={product.id} v={v} lots={lots.get(v.id) ?? []} />
           ))}
         </ul>
       </section>

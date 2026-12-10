@@ -133,7 +133,7 @@ describe("variants with stock", () => {
     const variantId = (await getProduct(db, productId))!.variants[0].id;
     await addDevice(variantId);
     await expect(deleteVariant(db, TEST_OWNER, variantId)).rejects.toThrow(
-      new CatalogRuleError("Biến thể đã có máy hoặc đơn hàng, chỉ có thể ẩn"),
+      new CatalogRuleError("Biến thể đã có máy, đơn hàng hoặc lô nhập, chỉ có thể ẩn"),
     );
     await setArchived(db, TEST_OWNER, { variantId }, true);
     expect(await searchVariants(db, "iphone 15")).toHaveLength(0);

@@ -20,7 +20,7 @@ import {
   type ProductInput,
   type VariantInput,
 } from "@/server/catalog/products";
-import { adjustAccessoryStock } from "@/server/catalog/stock";
+import { receiveAccessoryLot, setOpeningLotCost, writeOffAccessory } from "@/server/catalog/lots";
 
 export type FormState = { error?: string; ok?: boolean; values?: FormValues };
 
@@ -115,15 +115,31 @@ export async function deleteVariantAction(productId: string, variantId: string):
   return run(productId, (actor) => deleteVariant(prisma, actor, variantId));
 }
 
-export async function adjustStockAction(
-  productId: string,
-  variantId: string,
-  _prev: FormState,
-  fd: FormData,
-): Promise<FormState> {
+function quantity(fd: FormData): number {
+  const qty = Number(text(fd, "qty"));
+  if (!Number.isInteger(qty) || qty <= 0) throw new CatalogRuleError("Số lượng phải là số nguyên dương");
+  return qty;
+}
+
+/** Nhập một lô phụ kiện: số lượng + giá nhập mỗi cái (giá vốn FIFO). */
+export async function receiveLotAction(productId: string, variantId: string, _prev: FormState, fd: FormData): Promise<FormState> {
   return run(productId, async (actor) => {
-    const qty = Number(text(fd, "qty"));
-    if (!Number.isInteger(qty) || qty <= 0) throw new CatalogRuleError("Số lượng phải là số nguyên dương");
-    await adjustAccessoryStock(prisma, actor, variantId, fd.get("op") === "out" ? -qty : qty);
+    const unitCost = price(fd, "unitCost");
+    if (unitCost === null) throw new CatalogRuleError("Nhập giá nhập mỗi cái");
+    await receiveAccessoryLot(prisma, actor, { variantId, quantity: quantity(fd), unitCost, note: text(fd, "note") });
+  }, fd);
+}
+
+/** Xuất bớt (hỏng, mất, kiểm kê lệch): trừ lô cũ nhất trước, bắt buộc lý do. */
+export async function writeOffAction(productId: string, variantId: string, _prev: FormState, fd: FormData): Promise<FormState> {
+  return run(productId, (actor) => writeOffAccessory(prisma, actor, { variantId, quantity: quantity(fd), reason: text(fd, "reason") }).then(() => {}), fd);
+}
+
+/** Nhập giá vốn cho lô tồn đầu kỳ (một lần). */
+export async function setOpeningCostAction(productId: string, lotId: string, _prev: FormState, fd: FormData): Promise<FormState> {
+  return run(productId, async (actor) => {
+    const unitCost = price(fd, "unitCost");
+    if (unitCost === null) throw new CatalogRuleError("Nhập giá vốn mỗi cái");
+    await setOpeningLotCost(prisma, actor, lotId, unitCost);
   }, fd);
 }
