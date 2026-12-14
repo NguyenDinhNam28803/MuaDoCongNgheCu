@@ -466,7 +466,7 @@ export async function cancelOrder(
   });
 }
 
-/** Khách trả máy (đổi trả/bảo hành): SOLD → RETURNED (phải kiểm định lại mới lên kệ), dòng đơn không tính doanh thu. */
+/** Khách trả máy (đổi trả/bảo hành): SOLD → RETURNED (phải kiểm định lại mới lên kệ). Báo cáo ghi bút toán âm ở tháng trả (returnedAt). */
 export async function returnDevice(
   db: Db,
   actor: SessionUser,

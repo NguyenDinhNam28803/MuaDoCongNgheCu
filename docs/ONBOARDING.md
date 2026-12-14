@@ -311,14 +311,15 @@ Khách mất link theo dõi đơn: trong trang đơn bấm **Chép link đơn đ
 
 ### 11.5 Khách trả máy
 
-Mở đơn → **Trả máy** ở dòng máy đó → ghi lý do → **Nhận lại máy**. Máy về trạng thái *Trả về* và **phải kiểm định lại** trước khi bán tiếp; bảo hành của đơn cũ chấm dứt; doanh thu máy đó không còn tính trong báo cáo.
+Mở đơn → **Trả máy** ở dòng máy đó → ghi lý do → **Nhận lại máy**. Máy về trạng thái *Trả về* và **phải kiểm định lại** trước khi bán tiếp; bảo hành của đơn cũ chấm dứt. Báo cáo **không sửa tháng đã bán**: lần bán giữ nguyên ở tháng bán, lần trả ghi một **bút toán âm ở tháng trả** (trừ đúng giá bán và giá vốn của lần bán đó; trả cùng tháng thì cộng lại bằng 0). Chi phí tân trang lại sau khi trả tính cho lần bán sau, không làm đổi lãi của lần bán cũ.
 
 ### 11.6 Báo cáo — menu **Báo cáo** (chỉ Chủ)
 
 - Tháng này so với tháng trước: doanh thu máy, **lãi gộp** (giá bán − giá nhập − chi phí tân trang của đúng lần nhập đó), số máy bán, doanh thu + **lãi phụ kiện** (giá bán − giá của đúng lô đã lấy hàng). Lãi gộp gồm cả lãi phụ kiện.
 - Kho hiện tại: số máy, **tiền vốn đang nằm trong kho**, vốn phụ kiện trong kho, giá trị niêm yết, **máy tồn quá N ngày** (N đặt trong Cài đặt).
-- Bảng 12 tháng; bấm vào tháng để xem **lãi từng máy** (máy lỗ hiện trên cùng).
-- **Tải sổ doanh thu (CSV)** — mở được bằng Excel, đúng dấu tiếng Việt. Tháng tính theo giờ Việt Nam, theo ngày hoàn tất đơn. Cột của sổ giữ như cũ (chờ kế toán xác nhận mẫu).
+- Doanh thu và giá vốn máy là **số thuần** (đã trừ máy khách trả trong tháng); thẻ "Doanh thu máy" ghi rõ "Đã trừ N máy khách trả". Tháng có nhiều máy trả có thể lãi thấp, thậm chí âm.
+- Bảng 12 tháng (có cột **Máy trả**); bấm vào tháng để xem **lãi từng máy** (máy lỗ hiện trên cùng; máy khách trả sau đó có nhãn ngày trả) và danh sách **Khách trả trong tháng**.
+- **Tải sổ doanh thu (CSV)** — mở được bằng Excel, đúng dấu tiếng Việt. Tháng tính theo giờ Việt Nam, theo ngày hoàn tất đơn. Cột của sổ giữ như cũ (chờ kế toán xác nhận mẫu). Máy khách trả là một **dòng âm** ở ngày trả: cùng mã đơn gốc, cột Kênh ghi **Trả hàng**, SL −1, thành tiền âm (cột ngày khi đó là ngày trả) — cộng cột thành tiền ra đúng doanh thu thuần trên trang.
 - Phụ kiện bán từ **lô tồn đầu kỳ chưa có giá** hiện riêng là "chưa có giá vốn" và không tính vào lãi; trang Báo cáo có cảnh báo kèm link sang Catalog để nhập giá. Nhập giá xong thì lãi các tháng đã bán từ lô đó **được tính lại**.
 
 ### 11.7 Việc khác
@@ -359,4 +360,4 @@ Mở đơn → **Trả máy** ở dòng máy đó → ghi lý do → **Nhận l�
 - Trên gói Vercel miễn phí, việc dọn dẹp tự động chạy **mỗi ngày một lần** (03:00): đơn quá hạn giữ có thể vẫn hiện "Chờ xác nhận" tới lúc đó, nhưng máy đã bán/đặt được cho người khác ngay khi hết hạn.
 - Ảnh chụp **trước** khi có tính năng ảnh thu nhỏ vẫn hiện bình thường nhưng tải bản lớn; kiểm định lại máy sẽ có bản nhỏ.
 - **Chưa có:** hoàn tiền một phần; khách trả lại phụ kiện (chưa có luồng trả phụ kiện — dùng Nhập lô nếu nhận lại hàng còn bán được).
-- Khách trả máy ở tháng sau thì doanh thu **tháng cũ** trong báo cáo giảm theo (không ghi bút toán âm) — khi đã chốt sổ với kế toán nên tải CSV lưu lại.
+- Trả máy luôn đảo **đủ** giá bán (chưa có hoàn tiền một phần).

@@ -8,7 +8,7 @@ import { STATUS_LABEL, shortId } from "@/lib/device-labels";
 import { formatVnd } from "@/lib/money";
 import { formatDate } from "@/lib/order-labels";
 import { prisma } from "@/server/db";
-import { monthlySummary, SOLD_ROWS_CAP, soldDevicesInMonth, stockSummary, vnMonth, vnMonthRange } from "@/server/reports/queries";
+import { monthlySummary, returnedDevicesInMonth, SOLD_ROWS_CAP, soldDevicesInMonth, stockSummary, vnMonth, vnMonthRange } from "@/server/reports/queries";
 import { getShopInfo } from "@/server/shop/settings";
 
 export const metadata: Metadata = { title: "Báo cáo" };
@@ -59,9 +59,10 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/ba
   const month = typeof raw === "string" && vnMonthRange(raw) ? raw : current;
 
   const shop = await getShopInfo(prisma);
-  const [months, { rows: sold, truncated }, stock] = await Promise.all([
+  const [months, { rows: sold, truncated }, { rows: returned }, stock] = await Promise.all([
     monthlySummary(prisma, user, { months: 12, now }),
     soldDevicesInMonth(prisma, user, month),
+    returnedDevicesInMonth(prisma, user, month),
     stockSummary(prisma, user, shop.staleDays, now),
   ]);
   // months[0] là tháng hiện tại, càng về sau càng cũ.
@@ -112,7 +113,15 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/ba
           {sel.month === current && <span className="ml-2 text-sm font-medium text-muted-foreground">(đang diễn ra)</span>}
         </h2>
         <div className="grid grid-cols-2 gap-2.5 md:gap-3.5 lg:grid-cols-4">
-          <Card label="Doanh thu máy" value={formatVnd(sel.deviceRevenue)} sub={delta(sel.deviceRevenue, prev?.deviceRevenue)} />
+          <Card
+            label="Doanh thu máy"
+            value={formatVnd(sel.deviceRevenue)}
+            sub={
+              sel.devicesReturned > 0
+                ? `Đã trừ ${sel.devicesReturned} máy khách trả (−${formatVnd(sel.returnRevenue)})`
+                : delta(sel.deviceRevenue, prev?.deviceRevenue)
+            }
+          />
           <Card
             label="Lãi gộp"
             value={formatVnd(sel.grossProfit)}
@@ -131,7 +140,8 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/ba
           />
         </div>
         <p className="text-xs text-muted-foreground">
-          Lãi gộp = lãi máy + lãi phụ kiện đã có giá vốn (giá nhập của đúng lô đã bán, lô cũ bán trước).
+          Lãi gộp = lãi máy + lãi phụ kiện đã có giá vốn (giá nhập của đúng lô đã bán, lô cũ bán trước). Máy khách trả được trừ ở tháng
+          trả, tháng đã bán giữ nguyên.
         </p>
         {stock.unpricedLots > 0 && (
           <p role="status" className="rounded-xl border border-warn-soft bg-warn-wash px-4 py-3 text-sm text-warn-ink">
@@ -165,7 +175,8 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/ba
               </div>
               <ul aria-label="Doanh thu máy theo tháng" className="relative flex h-full items-end gap-1">
                 {chart.map((m) => {
-                  const pct = Number((m.deviceRevenue * 1000n) / max) / 10;
+                  // Tháng có nhiều máy trả hơn bán có thể âm: cột để trống, số âm vẫn có trong nhãn + bảng.
+                  const pct = Math.max(0, Number((m.deviceRevenue * 1000n) / max) / 10);
                   const isSel = m.month === sel.month;
                   const tip = `${monthLabel(m.month)} · ${formatVnd(m.deviceRevenue)}${m.month === current ? " (đang diễn ra)" : ""}`;
                   return (
@@ -231,6 +242,11 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/ba
                       <span className="text-xs text-muted-foreground">
                         <span className="font-mono">{r.orderCode}</span> · {formatDate(r.soldAt)} · {r.daysInStock} ngày trong kho
                       </span>
+                      {r.returnedAt && (
+                        <span className="mt-0.5 w-fit rounded-lg bg-warn-soft px-2 py-0.5 text-xs font-semibold text-warn-ink">
+                          Khách trả {formatDate(r.returnedAt)} — trừ ở tháng {monthLabel(vnMonth(r.returnedAt))}
+                        </span>
+                      )}
                     </span>
                     <span className="flex flex-col items-end">
                       <span className="font-mono">{formatVnd(r.salePrice)}</span>
@@ -244,6 +260,34 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/ba
             </ul>
           )}
         </Panel>
+
+        {returned.length > 0 && (
+          <Panel
+            aria-labelledby="returned-h"
+            title={<span id="returned-h">Khách trả trong tháng {monthLabel(month)}</span>}
+            description="Bút toán âm: trừ đúng giá bán và giá vốn của lần bán gốc (kể cả đơn bán tháng trước)."
+            className="min-w-0 flex-[1_1_420px]"
+          >
+            <ul className="flex flex-col divide-y border-t" aria-label="Máy khách trả trong tháng">
+              {returned.map((r) => (
+                <li key={`${r.orderId}-${r.deviceId}`}>
+                  <Link href={`/admin/don-hang/${r.orderId}`} className="flex justify-between gap-3 px-4 py-3 text-sm hover:bg-subtle md:px-5">
+                    <span className="flex min-w-0 flex-col">
+                      <span className="font-semibold">{r.name}</span>
+                      <span className="text-xs text-muted-foreground">
+                        <span className="font-mono">{r.orderCode}</span> · bán {formatDate(r.soldAt)} · trả {formatDate(r.returnedAt!)}
+                      </span>
+                    </span>
+                    <span className="flex flex-col items-end">
+                      <span className="font-mono text-destructive">−{formatVnd(r.salePrice)}</span>
+                      <span className="font-mono text-xs text-muted-foreground">Lãi bị trừ {formatVnd(r.profit)}</span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        )}
 
         <Panel
           aria-labelledby="stock-h"
@@ -307,11 +351,12 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/ba
         }
       >
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[760px] text-sm">
+          <table className="w-full min-w-[860px] text-sm">
             <thead>
               <tr className="border-y bg-subtle text-left text-xs font-bold tracking-wide text-muted-foreground uppercase">
                 <th className="px-5 py-2.5">Tháng</th>
                 <th className="px-5 py-2.5 text-right">Máy bán</th>
+                <th className="px-5 py-2.5 text-right">Máy trả</th>
                 <th className="px-5 py-2.5 text-right">Doanh thu máy</th>
                 <th className="px-5 py-2.5 text-right">Giá vốn máy</th>
                 <th className="px-5 py-2.5 text-right">Phụ kiện</th>
@@ -328,7 +373,17 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/ba
                     </Link>
                   </td>
                   <td className="px-5 py-2.5 text-right font-mono">{m.devicesSold}</td>
-                  <td className="px-5 py-2.5 text-right font-mono">{formatVnd(m.deviceRevenue)}</td>
+                  <td className="px-5 py-2.5 text-right font-mono">
+                    {m.devicesReturned > 0 ? (
+                      <>
+                        {m.devicesReturned}
+                        <span className="block text-[11px] text-destructive">−{formatVnd(m.returnRevenue)}</span>
+                      </>
+                    ) : (
+                      <span className="text-muted-foreground">0</span>
+                    )}
+                  </td>
+                  <td className={`px-5 py-2.5 text-right font-mono ${m.deviceRevenue < 0n ? "text-destructive" : ""}`}>{formatVnd(m.deviceRevenue)}</td>
                   <td className="px-5 py-2.5 text-right font-mono text-muted-foreground">{formatVnd(m.deviceCost)}</td>
                   <td className="px-5 py-2.5 text-right font-mono">{formatVnd(m.accessoryRevenue)}</td>
                   <td className="px-5 py-2.5 text-right font-mono">
@@ -344,7 +399,8 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/ba
           </table>
         </div>
         <p className="border-t px-5 py-3.5 text-xs text-muted-foreground">
-          Máy khách trả không tính. Giá vốn máy = giá nhập + chi phí của đúng lần nhập đã bán. Giá vốn phụ kiện = giá của lô đã lấy hàng (lô nhập trước bán trước); phụ kiện bán từ lô chưa có giá không tính vào lãi cho tới khi nhập giá.
+          Máy khách trả: lần bán giữ ở tháng bán, lần trả trừ ở tháng trả (doanh thu và giá vốn máy là số thuần) — sổ tháng đã qua không
+          đổi. Giá vốn máy = giá nhập + chi phí của đúng lần nhập đã bán. Giá vốn phụ kiện = giá của lô đã lấy hàng (lô nhập trước bán trước); phụ kiện bán từ lô chưa có giá không tính vào lãi cho tới khi nhập giá.
         </p>
       </Panel>
     </div>
