@@ -18,6 +18,7 @@ import {
 } from "@/lib/order-labels";
 import { prisma } from "@/server/db";
 import { getOrder } from "@/server/orders/queries";
+import { vnMonth } from "@/server/reports/queries";
 import { OrderActions, ReturnDeviceButton } from "./order-actions";
 
 export const metadata: Metadata = { title: "Chi tiết đơn" };
@@ -105,7 +106,11 @@ export default async function OrderPage({ params }: PageProps<"/admin/don-hang/[
                       <span className="text-xs text-muted-foreground">Phụ kiện × {l.quantity}</span>
                     )}
                     {w && <span className="text-xs text-muted-foreground">Bảo hành đến {formatDate(w.endsAt)}</span>}
-                    {l.returnedAt && <span className="text-xs font-semibold text-warn">Khách đã trả máy {formatDateTime(l.returnedAt)}</span>}
+                    {l.returnedAt && (
+                      <span className="text-xs font-semibold text-warn">
+                        Khách đã trả máy {formatDateTime(l.returnedAt)} — ghi giảm doanh thu tháng {vnMonth(l.returnedAt).split("-").reverse().join("/")}
+                      </span>
+                    )}
                   </span>
                   <span className="flex flex-col items-end text-right text-sm">
                     <span className="font-mono">{formatVnd(l.unitPrice * BigInt(l.quantity))}</span>

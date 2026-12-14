@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { grossProfit, inventoryAgeDays } from "./profit";
+import { costsForSale, grossProfit, inventoryAgeDays } from "./profit";
 
 describe("grossProfit", () => {
   it("subtracts cost price and every cost line", () => {
@@ -32,5 +32,19 @@ describe("inventoryAgeDays", () => {
 
   it("never negative", () => {
     expect(inventoryAgeDays(new Date("2026-12-01"), new Date("2026-11-01"))).toBe(0);
+  });
+});
+
+describe("costsForSale", () => {
+  const costs = [
+    { amount: 1n, createdAt: new Date("2026-11-01T00:00:00Z") },
+    { amount: 2n, createdAt: new Date("2026-12-05T00:00:00Z") },
+  ];
+  it("keeps every cost of the cycle for a line that was not returned", () => {
+    expect(costsForSale(costs, null)).toEqual(costs);
+  });
+  it("drops costs recorded after the device came back (they belong to the next sale)", () => {
+    expect(costsForSale(costs, new Date("2026-12-01T00:00:00Z"))).toEqual([costs[0]]);
+    expect(costsForSale(costs, new Date("2026-12-05T00:00:00Z"))).toEqual(costs);
   });
 });

@@ -100,6 +100,47 @@ test("nhập giá cho lô tồn đầu kỳ ở Catalog → báo cáo hết cả
   await expect(page.getByText("Vốn phụ kiện trong kho").locator("..")).toContainText("330.000");
 });
 
+test("máy bán tháng trước, khách trả tháng này: trừ ở tháng này, CSV có dòng âm \"Trả hàng\"", async ({ page }) => {
+  // Bán 45 ngày trước (luôn thuộc tháng trước hoặc sớm hơn, vẫn trong 12 tháng), khách trả hôm nay.
+  const variant = await testDb.productVariant.findFirstOrThrow({ where: { sku: "IP13" } });
+  const d = await testDb.device.create({
+    data: { variantId: variant.id, imei: "356938035643809", condition: "USED", grade: "B", costPrice: 5_000_000n, listPrice: 7_000_000n, status: "RETURNED" },
+  });
+  const cycle = await testDb.deviceCycle.findFirstOrThrow({ where: { deviceId: d.id } });
+  const now = new Date();
+  const soldAt = new Date(now.getTime() - 45 * 24 * 3600_000);
+  await testDb.order.create({
+    data: {
+      code: "DH99990002",
+      channel: "COUNTER",
+      status: "COMPLETED",
+      paymentMethod: "CASH",
+      paymentStatus: "PAID",
+      customerName: "Khách trả",
+      customerPhone: "0912345679",
+      totalAmount: 7_000_000n,
+      accessToken: "e2e-report-token-0002",
+      completedAt: soldAt,
+      paidAt: soldAt,
+      items: { create: { deviceId: d.id, cycleId: cycle.id, unitPrice: 7_000_000n, quantity: 1, releasedAt: now, returnedAt: now } },
+    },
+  });
+
+  await login(page, "0900000001");
+  await page.goto("/admin/bao-cao");
+  const month = page.getByRole("region", { name: /^Tháng/ });
+  await expect(month.getByText("Doanh thu máy", { exact: true }).locator("..")).toContainText("Đã trừ 1 máy khách trả (−7.000.000");
+  // Lãi gộp = 3.000.000 + 380.000 − lãi của lần bán bị đảo (7tr − 5tr).
+  await expect(month.getByText("Lãi gộp", { exact: true }).locator("..")).toContainText("1.380.000");
+  await expect(page.getByRole("list", { name: "Máy khách trả trong tháng" })).toContainText("DH99990002");
+
+  const href = await page.getByRole("link", { name: /Sổ doanh thu .* \(CSV\)/ }).getAttribute("href");
+  const body = await (await page.request.get(href!)).text();
+  const line = body.split("\r\n").find((l) => l.includes("DH99990002"));
+  expect(line).toContain(",Trả hàng,");
+  expect(line).toContain(",-1,7000000,-7000000,");
+});
+
 test("nhân viên không vào được báo cáo và không tải được CSV", async ({ page }) => {
   await login(page, "0911111111");
   await page.goto("/admin/bao-cao");

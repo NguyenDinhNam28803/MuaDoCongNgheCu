@@ -6,6 +6,9 @@ import { prisma } from "@/server/db";
 import { can } from "@/server/auth/permissions";
 import { revenueLedger } from "@/server/reports/queries";
 
+// Giữ nguyên bộ cột (mẫu chờ kế toán xác nhận). Máy khách trả là một dòng ÂM ở ngày trả: Kênh "Trả hàng", SL −1,
+// đơn giá dương, thành tiền âm, cùng mã đơn gốc — cột ngày khi đó là ngày trả.
+const RETURN_LABEL = "Trả hàng";
 const HEADER = ["Ngày hoàn tất", "Mã đơn", "Kênh", "Hàng", "IMEI/Serial", "SL", "Đơn giá", "Thành tiền", "Thanh toán", "Khách"];
 
 export async function GET(request: Request): Promise<Response> {
@@ -20,9 +23,9 @@ export async function GET(request: Request): Promise<Response> {
   const csv = toCsv(
     HEADER,
     rows.map((r) => [
-      formatDateTime(r.completedAt),
+      formatDateTime(r.date),
       r.code,
-      CHANNEL_LABEL[r.channel],
+      r.kind === "return" ? RETURN_LABEL : CHANNEL_LABEL[r.channel],
       r.item,
       r.identifier,
       r.quantity,
