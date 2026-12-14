@@ -60,7 +60,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/don
       />
 
       {pending > 0 && status !== "PENDING" && (
-        <div role="status" className="flex flex-wrap items-center gap-3.5 rounded-2xl border border-[#e9c9a3] bg-[#fffaf3] px-4 py-3.5 text-warn-ink">
+        <div role="status" className="flex flex-wrap items-center gap-3.5 rounded-2xl border border-warn-line bg-warn-wash px-4 py-3.5 text-warn-ink">
           <Phone className="size-5 shrink-0" aria-hidden />
           <span className="min-w-0 flex-[1_1_260px] text-sm">
             <strong>{pending} đơn chờ xác nhận.</strong> Máy đang được giữ cho khách — gọi xác nhận để không giữ máy quá lâu.
@@ -129,7 +129,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/don
                 return (
                   <li
                     key={o.id}
-                    className={`relative border-t first:border-t-0 ${hot ? "bg-[#fffaf3] shadow-[inset_3px_0_0_var(--warn)]" : "hover:bg-[#f8faf9]"}`}
+                    className={`relative border-t first:border-t-0 ${hot ? "bg-warn-wash shadow-[inset_3px_0_0_var(--warn)]" : "hover:bg-subtle"}`}
                   >
                     <div className={`grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-0.5 px-4 py-3 md:px-5 ${GRID}`}>
                       <Link

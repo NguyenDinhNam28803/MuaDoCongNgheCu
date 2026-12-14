@@ -94,7 +94,7 @@ export function ShopHeader({ shop }: { shop: ShopContact }) {
 
       <div className="border-b bg-surface/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 gap-y-2.5 px-4 py-2.5 md:flex-nowrap md:gap-6 md:py-3">
-          <Link href="/" aria-label={`${shop.name} — trang chủ`} className="shrink-0">
+          <Link href="/" aria-label={`${shop.name} — trang chủ`} className="inline-flex min-h-11 shrink-0 items-center">
             <Logo name={shop.name} size={32} textClassName="text-xl md:text-2xl" />
           </Link>
 

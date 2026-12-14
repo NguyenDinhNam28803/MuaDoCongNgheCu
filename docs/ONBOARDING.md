@@ -234,17 +234,13 @@ Ghi chú kỹ thuật cho phần làm sau cùng:
 - **Ảnh thu nhỏ**: key bản 480px suy ra từ key gốc (`thumbKeyOf` trong `src/server/storage/keys.ts`), không lưu riêng; `InspectionReport.hasThumbs` cho biết báo cáo có bản nhỏ hay không (báo cáo cũ = false → website dùng ảnh gốc).
 - **Job dọn dẹp** (`src/server/maintenance/`): `retention.ts` xóa ảnh giấy tờ trên kho **trước**, rồi mới xóa tên/SĐT trong DB; `photos.ts` chỉ xóa ảnh đúng định dạng, cũ hơn 48 giờ, không bản ghi nào tham chiếu, tối đa 500 ảnh/lần. Hai bước này chỉ chạy khi có kho ảnh (`S3_ENDPOINT`).
 
-Task nhỏ phù hợp để làm quen (độc lập, có sẵn file):
+- **Phụ kiện theo lô** (`src/server/catalog/lots.ts`, giai đoạn D1): mỗi lần nhập là một `AccessoryLot` có `unitCost`; bán / xuất bớt lấy từ lô cũ nhất trước (FIFO) và ghi `AccessoryLotUse` (chỉ ghi thêm). Bất biến `ProductVariant.stockQty = SUM(remainingQty)` giữ trong cùng giao dịch: luôn trừ `stockQty` bằng UPDATE có điều kiện **trước** (khóa dòng biến thể) rồi mới gọi `takeFromLotsInTx`. Giá vốn **không chụp** vào lượt dùng mà JOIN `lot.unitCost` lúc báo cáo — an toàn vì giá lô chỉ đặt được một lần (trigger chặn sửa). Lô tồn đầu kỳ (từ migration, `isOpening`, chưa giá) được nhập giá sau; dòng phụ kiện chỉ tính lãi khi **mọi** cái đều lấy từ lô đã có giá. Fixture test tạo phụ kiện có tồn thì phải tạo lô kèm theo, nếu không `takeFromLotsInTx` báo lỗi khi bán.
 
-- Nút "Gửi lại link đơn" cho khách (copy `/don/<token>`) trên `src/app/admin/(protected)/don-hang/[id]/page.tsx`.
-- Tra bảo hành theo SĐT: truy vấn `Warranty` theo `customerPhone` (đã có index) + trang nhỏ trong admin.
-- Giá vốn phụ kiện theo lô để báo cáo tính được lãi phụ kiện (`src/server/reports/queries.ts` đang chỉ báo doanh thu).
+Quy ước sau khi dọn nợ kỹ thuật (giai đoạn A, 12/2026):
 
-Còn lại sau khi rà giao diện mới (PR #2), chưa làm:
-
-- **Màu viết cứng**: khoảng 34 mã hex (`#f8faf9`, `#fffaf3`, `#e9c9a3`…) trong `src/app/admin/**` và `src/components/admin/ui.tsx` → đổi sang token trong `src/app/globals.css` (đã có biến cho `.dark`) để đổi theme không phải sửa từng trang.
-- **`stockSummary` bằng SQL**: hiện tải toàn bộ máy trong kho + vòng + chi phí vào bộ nhớ mỗi lần mở Kho/Báo cáo (ổn với vài trăm máy). Khi kho lớn, chuyển sang `GROUP BY` trong SQL, giữ đúng điều kiện của `staleWhere` (`src/server/inventory/queries.ts`) — đã có test DB so khớp `countStale` với `stockSummary` để bắt lệch.
-- **Lọc con của tab "Chờ xử lý"**: ba bước Mới nhập / Kiểm định / Tân trang ở Tổng quan cùng mở `/admin/kho?tab=processing`; nên thêm `?step=` để mở đúng nhóm.
+- **Màu admin chỉ qua token**: màu phụ (`subtle`, `warn-wash`, `warn-line`, `info-*`, `steel-*`, `faint`, `on-ink-*`…) khai báo trong `src/app/globals.css` (`:root` + `.dark` + `@theme`). Test `src/app/admin/no-hex-colors.test.ts` chặn `bg-[#...]` viết thẳng trong admin — cần màu mới thì thêm token.
+- **`stockSummary`** tính tổng vốn / giá trị đang bán bằng một câu SQL (vốn = giá nhập vòng hiện tại + chi phí của vòng đó); chỉ danh sách máy tồn lâu mới tải từng máy, dùng chung `staleWhere` với `countStale`.
+- **Tab "Đang xử lý" có `?step=intake|inspecting|refurbishing`** (`PROCESSING_STEPS` trong `src/server/inventory/queries.ts`); "Mới nhập" gồm cả máy khách trả.
 
 Quy ước đã thống nhất: **tuổi kho** của máy = số ngày từ lúc vào kho của vòng hiện tại (`DeviceCycle.startedAt`), dùng chung cho Tổng quan, Kho và Báo cáo; `listedAt` chỉ là lần lên kệ, không đổi khi hủy đơn giữ máy. **Đơn chờ xác nhận** chỉ tính đơn PENDING còn hạn giữ (`countOrdersByStatus(...).pendingActive`); đơn quá hạn được cron hủy.
 
@@ -295,7 +291,7 @@ Máy còn khóa tài khoản **chỉ có thể Loại bỏ**. Ảnh phải chụ
 
 1. Quét hoặc gõ IMEI/serial → **Thêm máy** (chỉ máy *Đang bán* mới thêm được; máy đang được giữ cho khách online thì mở đơn đó để hoàn tất).
 2. **Thêm phụ kiện** nếu có (gõ tên, chọn số lượng). Tổng tiền do hệ thống tính theo giá niêm yết.
-3. Nhập **Tên khách** và **Số điện thoại** (dùng để tra bảo hành), chọn **Tiền mặt** / **Chuyển khoản** → **Bán & in phiếu**.
+3. Nhập **Tên khách** và **Số điện thoại** (dùng để tra bảo hành: gõ SĐT vào **Tìm nhanh** sẽ thấy máy nào còn bảo hành, đến ngày nào), chọn **Tiền mặt** / **Chuyển khoản** → **Bán & in phiếu**.
 4. Trang đơn mở ra: **In phiếu bảo hành** (khổ A5, hoặc máy in nhiệt 80mm). Máy biến khỏi website ngay.
 
 Bảo hành: máy cũ theo **Số ngày bảo hành máy cũ**, máy mới theo **Số tháng bảo hành máy mới** trong Cài đặt.
@@ -309,6 +305,8 @@ Khách bấm **Đặt giữ máy** trên trang máy → điền tên, SĐT, các
 3. Khách nhận máy: **Hoàn tất — khách đã nhận máy** → in phiếu bảo hành.
 4. Không liên lạc được: **Hủy đơn** + lý do → máy về Đang bán. Đơn **đã nhận tiền** thì nút là **Hủy đơn & hoàn tiền** — chỉ bấm sau khi đã trả lại tiền cho khách.
 
+Khách mất link theo dõi đơn: trong trang đơn bấm **Chép link đơn để gửi khách** (dán vào Zalo) hoặc **Nhắn SMS link đơn** (mở tin nhắn soạn sẵn tới đúng SĐT trong đơn). Link là bí mật của đơn — chỉ gửi cho chủ SĐT đó.
+
 Đơn chưa xác nhận quá thời gian giữ sẽ tự hủy. Nếu thấy đơn *Đã hủy* với lý do "khách ĐÃ chuyển khoản, cần hoàn tiền" thì phải liên hệ trả tiền cho khách. Mỗi SĐT tối đa 2 đơn đang chờ.
 
 ### 11.5 Khách trả máy
@@ -317,10 +315,11 @@ Mở đơn → **Trả máy** ở dòng máy đó → ghi lý do → **Nhận l�
 
 ### 11.6 Báo cáo — menu **Báo cáo** (chỉ Chủ)
 
-- Tháng này so với tháng trước: doanh thu máy, **lãi gộp** (giá bán − giá nhập − chi phí tân trang của đúng lần nhập đó), số máy bán, doanh thu phụ kiện.
-- Kho hiện tại: số máy, **tiền vốn đang nằm trong kho**, giá trị niêm yết, **máy tồn quá N ngày** (N đặt trong Cài đặt).
+- Tháng này so với tháng trước: doanh thu máy, **lãi gộp** (giá bán − giá nhập − chi phí tân trang của đúng lần nhập đó), số máy bán, doanh thu + **lãi phụ kiện** (giá bán − giá của đúng lô đã lấy hàng). Lãi gộp gồm cả lãi phụ kiện.
+- Kho hiện tại: số máy, **tiền vốn đang nằm trong kho**, vốn phụ kiện trong kho, giá trị niêm yết, **máy tồn quá N ngày** (N đặt trong Cài đặt).
 - Bảng 12 tháng; bấm vào tháng để xem **lãi từng máy** (máy lỗ hiện trên cùng).
-- **Tải sổ doanh thu (CSV)** — mở được bằng Excel, đúng dấu tiếng Việt. Tháng tính theo giờ Việt Nam, theo ngày hoàn tất đơn. Phụ kiện chưa có giá vốn nên chưa tính lãi.
+- **Tải sổ doanh thu (CSV)** — mở được bằng Excel, đúng dấu tiếng Việt. Tháng tính theo giờ Việt Nam, theo ngày hoàn tất đơn. Cột của sổ giữ như cũ (chờ kế toán xác nhận mẫu).
+- Phụ kiện bán từ **lô tồn đầu kỳ chưa có giá** hiện riêng là "chưa có giá vốn" và không tính vào lãi; trang Báo cáo có cảnh báo kèm link sang Catalog để nhập giá. Nhập giá xong thì lãi các tháng đã bán từ lô đó **được tính lại**.
 
 ### 11.7 Việc khác
 
@@ -330,7 +329,9 @@ Mở đơn → **Trả máy** ở dòng máy đó → ghi lý do → **Nhận l�
 | Xem giấy tờ người bán (chỉ Chủ) | Kho → chọn máy → **Xem giấy tờ** (link tự hết hạn sau 5 phút) |
 | Thêm model / biến thể, giá tham chiếu thu, giá máy mới | **Catalog** → **Thêm model** / **Thêm biến thể** |
 | Ngừng bán một model | Catalog → **Ẩn** (không xóa được khi đã có máy hoặc đơn) |
-| Nhập / xuất phụ kiện | Catalog → model phụ kiện → **Số lượng nhập thêm** (tối đa 100.000 mỗi lần) |
+| Nhập phụ kiện | Catalog → model phụ kiện → **Nhập lô**: số lượng (tối đa 100.000) + **giá nhập mỗi cái** (bắt buộc) + ghi chú. Giá lô **không sửa được** sau khi lưu — nhập sai thì xuất bớt lô đó (lý do "nhập sai") rồi nhập lại |
+| Xuất bớt phụ kiện (hỏng, mất, kiểm kê lệch) | Catalog → **Xuất bớt**: số lượng + lý do (bắt buộc); trừ vào lô cũ nhất trước. Bán thì dùng màn Bán hàng |
+| Nhập giá cho tồn phụ kiện đầu kỳ | Catalog → dòng **Tồn đầu kỳ · Chưa có giá vốn** → **Giá vốn mỗi cái** → Lưu (chỉ một lần) |
 | Thông tin shop trên website, chính sách bảo hành / đổi trả | **Cài đặt** |
 | Thời hạn lưu thông tin người bán (mặc định 24 tháng) | **Cài đặt** → hết hạn thì hệ thống tự xóa ảnh giấy tờ, tên, SĐT người bán (giữ ngày nhập, giá cho sổ sách); trang máy ghi "Đã xóa theo thời hạn lưu" |
 | Chia sẻ máy lên Facebook / Zalo | Website → trang máy → **Chia sẻ** (điện thoại mở bảng chia sẻ của máy; máy tính có nút Facebook và **Chép link** để dán vào Zalo). Link hiện ảnh ghép có tên máy, hạng, giá |
@@ -357,5 +358,5 @@ Mở đơn → **Trả máy** ở dòng máy đó → ghi lý do → **Nhận l�
 - **Chưa deploy** bản chạy thật: các bước ở [`docs/DEPLOY.md`](DEPLOY.md); thông tin tài khoản hosting/R2/ngân hàng do chủ shop tự nhập vào biến môi trường của nền tảng và trang Cài đặt. **Sao lưu tự động** dựa vào PITR của dịch vụ Postgres — chưa diễn tập khôi phục.
 - Trên gói Vercel miễn phí, việc dọn dẹp tự động chạy **mỗi ngày một lần** (03:00): đơn quá hạn giữ có thể vẫn hiện "Chờ xác nhận" tới lúc đó, nhưng máy đã bán/đặt được cho người khác ngay khi hết hạn.
 - Ảnh chụp **trước** khi có tính năng ảnh thu nhỏ vẫn hiện bình thường nhưng tải bản lớn; kiểm định lại máy sẽ có bản nhỏ.
-- **Chưa có:** tra bảo hành theo SĐT, giá vốn phụ kiện (báo cáo chỉ có doanh thu phụ kiện), hoàn tiền một phần.
+- **Chưa có:** hoàn tiền một phần; khách trả lại phụ kiện (chưa có luồng trả phụ kiện — dùng Nhập lô nếu nhận lại hàng còn bán được).
 - Khách trả máy ở tháng sau thì doanh thu **tháng cũ** trong báo cáo giảm theo (không ghi bút toán âm) — khi đã chốt sổ với kế toán nên tải CSV lưu lại.

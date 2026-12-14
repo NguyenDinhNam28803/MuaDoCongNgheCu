@@ -47,9 +47,9 @@ export default async function AdminHomePage() {
   const todoCount = (pending > 0 ? 1 : 0) + (stale > 0 ? 1 : 0) + (p.intake > 0 ? 1 : 0);
 
   const steps = [
-    { n: "01", label: "Mới nhập", hint: "chờ kiểm định", value: p.intake, href: "/admin/kho?tab=processing" },
-    { n: "02", label: "Kiểm định", hint: "đang kiểm tra", value: p.inspecting, href: "/admin/kho?tab=processing" },
-    { n: "03", label: "Tân trang", hint: "vệ sinh, thay pin", value: p.refurbishing, href: "/admin/kho?tab=processing" },
+    { n: "01", label: "Mới nhập", hint: "chờ kiểm định", value: p.intake, href: "/admin/kho?tab=processing&step=intake" },
+    { n: "02", label: "Kiểm định", hint: "đang kiểm tra", value: p.inspecting, href: "/admin/kho?tab=processing&step=inspecting" },
+    { n: "03", label: "Tân trang", hint: "vệ sinh, thay pin", value: p.refurbishing, href: "/admin/kho?tab=processing&step=refurbishing" },
     { n: "04", label: "Đang bán", hint: "website + quầy", value: p.listed, href: "/admin/kho?tab=listed", on: true },
     { n: "05", label: "Đang giữ", hint: "khách đã đặt", value: p.reserved, href: "/admin/kho?tab=reserved" },
     { n: "06", label: "Đã bán", hint: "tổng cộng", value: p.sold, href: "/admin/kho?tab=sold" },
@@ -87,7 +87,7 @@ export default async function AdminHomePage() {
       icon: ClipboardCheck,
       title: `${p.intake} máy chờ kiểm định`,
       desc: "Máy mới nhập hoặc khách trả về, cần kiểm định trước khi lên kệ.",
-      action: { label: "Kiểm định", href: "/admin/kho?tab=processing" },
+      action: { label: "Kiểm định", href: "/admin/kho?tab=processing&step=intake" },
     },
   ].filter((t): t is Exclude<typeof t, false> => Boolean(t));
 
@@ -142,7 +142,7 @@ export default async function AdminHomePage() {
           {steps.map((s, i) => (
             <li key={s.n} className="flex gap-1.5 xl:flex-1">
               {i > 0 && (
-                <span className="hidden items-center text-[#9aa5b1] xl:flex" aria-hidden>
+                <span className="hidden items-center text-faint xl:flex" aria-hidden>
                   <ArrowRight className="size-5" />
                 </span>
               )}
@@ -154,7 +154,7 @@ export default async function AdminHomePage() {
               >
                 <span className={`font-mono text-[11px] font-semibold ${s.on ? "text-brand-bright" : "text-muted-foreground"}`}>{s.n}</span>
                 <span className="text-sm font-bold">{s.label}</span>
-                <span className={`text-xs ${s.on ? "text-[#c9d1d9]" : "text-muted-foreground"}`}>{s.hint}</span>
+                <span className={`text-xs ${s.on ? "text-on-ink-muted" : "text-muted-foreground"}`}>{s.hint}</span>
                 <span className="mt-auto font-mono text-[28px] font-bold">{s.value}</span>
               </Link>
             </li>
@@ -172,7 +172,7 @@ export default async function AdminHomePage() {
                 <li key={t.key} className="flex items-center gap-3.5 border-t px-4 py-3.5 md:px-5">
                   <span
                     className={`inline-flex size-10 shrink-0 items-center justify-center rounded-xl ${
-                      t.tone === "warn" ? "bg-warn-soft text-warn-ink" : "bg-[#e7eefa] text-[#1e4fa8]"
+                      t.tone === "warn" ? "bg-warn-soft text-warn-ink" : "bg-info-soft text-info-ink"
                     }`}
                     aria-hidden
                   >
@@ -202,7 +202,7 @@ export default async function AdminHomePage() {
               key={label}
               href={href}
               className={`flex min-h-24 flex-col justify-between gap-3 rounded-2xl p-4 font-semibold md:min-h-26 md:text-[15px] ${
-                i === 0 ? "bg-ink text-white hover:bg-[#1f2933]" : "border bg-card hover:border-ink"
+                i === 0 ? "bg-ink text-white hover:bg-ink-hover" : "border bg-card hover:border-ink"
               }`}
             >
               <Icon className={`size-6 ${i === 0 ? "text-brand-bright" : "text-brand"}`} aria-hidden />
@@ -237,7 +237,7 @@ export default async function AdminHomePage() {
               </ListHead>
               <ul>
                 {recent.map((o) => (
-                  <li key={o.id} className="relative border-t first:border-t-0 hover:bg-[#f8faf9] md:first:border-t-0">
+                  <li key={o.id} className="relative border-t first:border-t-0 hover:bg-subtle md:first:border-t-0">
                     <div className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 px-4 py-3 md:grid-cols-[1.1fr_1.6fr_0.8fr_1fr_1fr_1fr] md:items-center md:px-5">
                       <Link
                         href={`/admin/don-hang/${o.id}`}

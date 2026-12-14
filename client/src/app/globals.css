@@ -17,6 +17,18 @@
   --color-warn: var(--warn);
   --color-warn-soft: var(--warn-soft);
   --color-warn-ink: var(--warn-ink);
+  --color-warn-wash: var(--warn-wash);
+  --color-warn-line: var(--warn-line);
+  --color-info-soft: var(--info-soft);
+  --color-info-ink: var(--info-ink);
+  --color-steel-soft: var(--steel-soft);
+  --color-steel-ink: var(--steel-ink);
+  --color-brand-muted: var(--brand-muted);
+  --color-subtle: var(--subtle);
+  --color-faint: var(--faint);
+  --color-ink-hover: var(--ink-hover);
+  --color-on-ink-muted: var(--on-ink-muted);
+  --color-on-ink-danger: var(--on-ink-danger);
   --color-ink: var(--ink);
   --color-surface: var(--surface);
   --font-heading: var(--font-sans);
@@ -69,6 +81,19 @@
   --warn: #b45309;
   --warn-soft: #fdf0e1;
   --warn-ink: #6b3205;
+  /* Token phụ cho admin — thay mã hex viết thẳng trong className (đổi theme ở một chỗ) */
+  --warn-wash: #fffaf3; /* nền cảnh báo rất nhạt: hàng/ô cần chú ý */
+  --warn-line: #e9c9a3; /* viền của khối cảnh báo */
+  --info-soft: #e7eefa; /* nhãn thông tin (việc cần làm không gấp) */
+  --info-ink: #1e4fa8;
+  --steel-soft: #e6eef5; /* trạng thái "Tân trang" */
+  --steel-ink: #1f4e6b;
+  --brand-muted: #a8dcc1; /* cột tháng hiện tại trên biểu đồ */
+  --subtle: #f8faf9; /* nền hover hàng danh sách, đầu bảng */
+  --faint: #9aa5b1; /* xám trung tính: icon phụ, chấm "đã khóa", vạch chú thích */
+  --ink-hover: #1f2933; /* hover của nút nền mực */
+  --on-ink-muted: #c9d1d9; /* chữ phụ trên nền mực */
+  --on-ink-danger: #ffb4a8; /* chữ lỗi trên nền mực (đủ tương phản) */
 
   --background: #f3f5f7;
   --foreground: #0f1419;
@@ -105,6 +130,18 @@
 }
 
 .dark {
+  --warn-wash: oklch(0.25 0.03 70);
+  --warn-line: oklch(0.45 0.08 70);
+  --info-soft: oklch(0.28 0.05 260);
+  --info-ink: oklch(0.82 0.08 260);
+  --steel-soft: oklch(0.28 0.03 240);
+  --steel-ink: oklch(0.82 0.05 240);
+  --brand-muted: oklch(0.5 0.08 160);
+  --subtle: oklch(0.22 0 0);
+  --faint: oklch(0.6 0.01 250);
+  --ink-hover: oklch(0.3 0.01 250);
+  --on-ink-muted: oklch(0.82 0.01 250);
+  --on-ink-danger: oklch(0.8 0.1 30);
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);

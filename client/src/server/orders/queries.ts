@@ -45,9 +45,11 @@ export type OrderLine = {
   unitPrice: bigint;
   released: boolean;
   returnedAt: Date | null;
-  /** Chỉ khi người xem có quyền xem giá vốn (máy, theo đúng vòng đã bán). */
+  /** Chỉ khi người xem có quyền xem giá vốn: máy theo đúng vòng đã bán; phụ kiện theo lô FIFO. */
   cost?: bigint;
   profit?: bigint;
+  /** Phụ kiện lấy (một phần) từ lô chưa có giá vốn — chưa tính được lãi. Chỉ cho người xem được giá vốn. */
+  costPending?: true;
 };
 
 export type OrderDetail = OrderListItem & {
@@ -147,6 +149,7 @@ export async function listOrders(
 }
 
 const variantSelect = { storage: true, ram: true, color: true, product: { select: { name: true } } } as const;
+const lotUseSelect = { select: { quantity: true, lot: { select: { unitCost: true } } } } as const;
 const cycleSelect = { select: { costPrice: true, costs: { select: { type: true, amount: true } } } } as const;
 
 export async function getOrder(db: Db, viewer: SessionUser, id: string): Promise<OrderDetail | null> {
@@ -163,6 +166,8 @@ export async function getOrder(db: Db, viewer: SessionUser, id: string): Promise
           variant: { select: variantSelect },
           // Nhân viên: không select giá vốn (kiểu vẫn là kiểu đầy đủ, giá trị là undefined).
           cycle: (showCost ? cycleSelect : false) as typeof cycleSelect,
+          // Phụ kiện: lượt lấy lô (giá vốn FIFO) — cũng chỉ khi được xem giá vốn.
+          lotUses: (showCost ? lotUseSelect : false) as typeof lotUseSelect,
         },
       },
       warranties: { select: { deviceId: true, startsAt: true, endsAt: true } },
@@ -189,12 +194,24 @@ export async function getOrder(db: Db, viewer: SessionUser, id: string): Promise
       released: it.releasedAt !== null,
       returnedAt: it.returnedAt,
     };
-    // Lãi chỉ tính cho máy (phụ kiện chưa có giá vốn theo lô) và chỉ khi dòng không bị trả.
+    // Lãi chỉ cộng vào đơn khi dòng không bị trả.
     if (showCost && it.cycle) {
       const g = grossProfit({ salePrice: it.unitPrice, costPrice: it.cycle.costPrice, costs: it.cycle.costs });
       line.cost = g.totalCost;
       line.profit = g.profit;
       if (!it.returnedAt && o.status === "COMPLETED") profit += g.profit;
+    } else if (showCost && !it.deviceId) {
+      // Phụ kiện: có lãi khi MỌI cái trong dòng lấy từ lô đã có giá (cùng quy ước với báo cáo tháng).
+      const uses = it.lotUses ?? [];
+      const pricedQty = uses.reduce((n, u) => n + (u.lot.unitCost === null ? 0 : u.quantity), 0);
+      if (pricedQty === it.quantity) {
+        const cost = uses.reduce((sum, u) => sum + BigInt(u.quantity) * u.lot.unitCost!, 0n);
+        line.cost = cost;
+        line.profit = it.unitPrice * BigInt(it.quantity) - cost;
+        if (o.status === "COMPLETED") profit += line.profit;
+      } else {
+        line.costPending = true;
+      }
     }
     return line;
   });
@@ -356,4 +373,66 @@ export async function findSellableDevice(
       listPrice: d.listPrice,
     },
   };
+}
+
+export type WarrantyLookupItem = {
+  id: string;
+  orderId: string;
+  orderCode: string;
+  customerName: string;
+  deviceId: string;
+  productName: string;
+  variantLabel: string;
+  imei: string | null;
+  serial: string | null;
+  startsAt: Date;
+  endsAt: Date;
+  /** Khách đã trả máy: bảo hành kết thúc ngày trả (returnDevice đặt endsAt = lúc trả). */
+  returned: boolean;
+  active: boolean;
+};
+
+/**
+ * Tra bảo hành theo SĐT khách (khách gọi hỏi "máy tôi còn bảo hành không?"). Dùng index `Warranty.customerPhone`.
+ * Trả `null` khi chuỗi không phải SĐT hợp lệ — để trang tìm nhanh biết không cần hiện khối bảo hành.
+ * Còn hạn xếp trước, rồi theo ngày hết hạn mới nhất.
+ */
+export async function listWarrantiesByPhone(db: Db, viewer: SessionUser, rawPhone: string, now: Date): Promise<WarrantyLookupItem[] | null> {
+  assertCan(viewer.role, "order.sell");
+  const phone = normalizePhone(rawPhone);
+  if (!phone) return null;
+  const rows = await db.warranty.findMany({
+    where: { customerPhone: phone },
+    orderBy: [{ endsAt: "desc" }, { id: "desc" }],
+    take: 50,
+    select: {
+      id: true,
+      deviceId: true,
+      startsAt: true,
+      endsAt: true,
+      order: {
+        select: { id: true, code: true, customerName: true, items: { where: { returnedAt: { not: null } }, select: { deviceId: true } } },
+      },
+      device: { select: { imei: true, serial: true, variant: { select: variantSelect } } },
+    },
+  });
+  const items = rows.map((w) => {
+    const returned = w.order.items.some((i) => i.deviceId === w.deviceId);
+    return {
+      id: w.id,
+      orderId: w.order.id,
+      orderCode: w.order.code,
+      customerName: w.order.customerName,
+      deviceId: w.deviceId,
+      productName: w.device.variant.product.name,
+      variantLabel: variantLabel(w.device.variant),
+      imei: w.device.imei,
+      serial: w.device.serial,
+      startsAt: w.startsAt,
+      endsAt: w.endsAt,
+      returned,
+      active: !returned && w.endsAt > now,
+    };
+  });
+  return items.sort((a, b) => Number(b.active) - Number(a.active));
 }

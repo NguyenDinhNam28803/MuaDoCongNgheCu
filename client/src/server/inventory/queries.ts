@@ -16,6 +16,20 @@ export type InventoryTab = (typeof INVENTORY_TABS)[number];
 
 export const PAGE_SIZE = 50;
 
+/** Nhóm con của tab "Đang xử lý" — khớp ba bước Mới nhập / Kiểm định / Tân trang ở Tổng quan (`countPipeline`). */
+export const PROCESSING_STEPS = ["intake", "inspecting", "refurbishing"] as const;
+export type ProcessingStep = (typeof PROCESSING_STEPS)[number];
+
+const STEP_STATUSES: Record<ProcessingStep, DeviceStatus[]> = {
+  intake: ["INTAKE", "RETURNED"], // máy khách trả cũng phải kiểm định lại như máy mới nhập
+  inspecting: ["INSPECTING"],
+  refurbishing: ["REFURBISHING"],
+};
+
+export function isProcessingStep(v: string | undefined): v is ProcessingStep {
+  return PROCESSING_STEPS.includes(v as ProcessingStep);
+}
+
 export type DeviceListItem = {
   id: string;
   imei: string | null;
@@ -140,12 +154,17 @@ export async function listDevices(
   db: Db,
   viewer: SessionUser,
   /** Không có tab: tìm trên mọi trạng thái (ô tìm nhanh). */
-  filter: { tab?: InventoryTab; q?: string; page?: number },
+  /** `step` chỉ có tác dụng khi `tab` là "processing". */
+  filter: { tab?: InventoryTab; step?: ProcessingStep; q?: string; page?: number },
   now: Date = new Date(),
 ): Promise<{ items: DeviceListItem[]; total: number }> {
   const showCost = can(viewer.role, "device.viewCost");
   const where: Prisma.DeviceWhereInput = {
-    AND: [filter.tab ? tabWhere(filter.tab, now) : {}, await searchWhere(db, filter.q)],
+    AND: [
+      filter.tab ? tabWhere(filter.tab, now) : {},
+      filter.tab === "processing" && filter.step ? { status: { in: STEP_STATUSES[filter.step] } } : {},
+      await searchWhere(db, filter.q),
+    ],
   };
   const page = Math.max(1, Math.floor(filter.page ?? 1));
 

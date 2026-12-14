@@ -12,6 +12,7 @@ import { isUniqueViolation } from "../db-errors";
 import { openCycleId } from "../devices/cycles";
 import { DeviceConflictError } from "../devices/errors";
 import { releaseStaleHoldInTx, reserveDeviceInTx, transitionInTx, type Tx } from "../devices/service";
+import { takeFromLotsInTx } from "../catalog/lots";
 import { getShopInfo, type ShopInfo } from "../shop/settings";
 import { OrderRuleError } from "./errors";
 
@@ -252,7 +253,12 @@ export async function counterSale(
       }
       for (const a of input.accessories) {
         const price = await takeAccessoryInTx(tx, a.variantId, a.quantity);
-        await tx.orderItem.create({ data: { orderId: order.id, variantId: a.variantId, quantity: a.quantity, unitPrice: price } });
+        const item = await tx.orderItem.create({
+          data: { orderId: order.id, variantId: a.variantId, quantity: a.quantity, unitPrice: price },
+          select: { id: true },
+        });
+        // Giá vốn FIFO: lấy từ lô cũ nhất (dòng biến thể đã bị khóa bởi UPDATE trừ tồn ở trên).
+        await takeFromLotsInTx(tx, a.variantId, a.quantity, { orderItemId: item.id, actorId: actor.id, now });
         total += price * BigInt(a.quantity);
       }
       await tx.order.update({ where: { id: order.id }, data: { totalAmount: total } });

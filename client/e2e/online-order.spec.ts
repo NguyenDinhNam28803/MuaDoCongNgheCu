@@ -67,6 +67,11 @@ test("khách đặt giữ máy + chuyển khoản → QR VietQR; máy hiện đa
   await login(page, "0900000000");
   await page.goto("/admin/don-hang?status=PENDING");
   await page.getByRole("link", { name: /Trần Thị B/ }).click();
+  // Gửi lại link đơn: SMS soạn sẵn tới đúng SĐT trong đơn, kèm link bí mật của đơn.
+  const token = new URL(orderUrl).pathname.split("/").pop()!;
+  const sms = page.getByRole("link", { name: "Nhắn SMS link đơn" });
+  await expect(sms).toHaveAttribute("href", new RegExp(`^sms:0987654321\\?body=.*${token}`));
+  await expect(page.getByRole("button", { name: "Chép link đơn để gửi khách" })).toBeVisible();
   await page.getByRole("button", { name: /Xác nhận đơn/ }).click();
   await expect(page.getByTestId("order-status")).toHaveText("Đã xác nhận");
   await page.getByRole("button", { name: "Hoàn tất — khách đã nhận máy" }).click();

@@ -210,6 +210,19 @@ test("slug sai chuyển về đúng URL; máy đã bán hiện thông báo", asy
   await expect(page.getByRole("heading", { name: "Không tìm thấy trang" })).toBeVisible();
 });
 
+test("URL lạ ở gốc ra 404 của shop: có header, ô tìm và gợi ý máy đang bán", async ({ page }) => {
+  const res = await page.goto("/abc-khong-co");
+  expect(res?.status()).toBe(404);
+  await expect(page.getByRole("heading", { name: "Không tìm thấy trang" })).toBeVisible();
+  await expect(page.getByRole("banner")).toBeVisible();
+  const onSale = page.getByRole("region", { name: "Máy đang bán" });
+  await expect(onSale.getByRole("link", { name: /iPhone 13/ })).toBeVisible();
+
+  await page.getByRole("searchbox", { name: "Tìm máy" }).fill("iphone");
+  await page.getByRole("button", { name: "Tìm", exact: true }).click();
+  await expect(page).toHaveURL(/\/may\?q=iphone/);
+});
+
 test("sitemap có URL máy đang bán, robots chặn /admin", async ({ page }) => {
   const sitemap = await (await page.request.get("/sitemap.xml")).text();
   expect(sitemap).toContain(`/may/iphone-13-128gb-${iphoneId}`);

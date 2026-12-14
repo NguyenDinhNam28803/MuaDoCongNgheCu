@@ -44,7 +44,15 @@ beforeEach(async () => {
       name: "Củ sạc 20W",
       brand: "OEM",
       category: "ACCESSORY",
-      variants: { create: { sku: "SAC", isSerialized: false, newPrice: 250_000n, stockQty: 3 } },
+      variants: {
+        create: {
+          sku: "SAC",
+          isSerialized: false,
+          newPrice: 250_000n,
+          stockQty: 3,
+          lots: { create: { receivedQty: 3, remainingQty: 3, unitCost: 100_000n } },
+        },
+      },
     },
     include: { variants: true },
   });

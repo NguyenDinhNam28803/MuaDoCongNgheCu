@@ -270,7 +270,7 @@ async function DeviceView({ params }: { params: PageProps<"/may/[slug]">["params
               <p className="text-sm leading-relaxed text-muted-foreground">{shop.returnText}</p>
             </div>
           </section>
-          <Link href="/chinh-sach" className="self-start text-sm font-semibold underline underline-offset-4">
+          <Link href="/chinh-sach" className="inline-flex min-h-11 items-center self-start text-sm font-semibold underline underline-offset-4">
             Xem chính sách đầy đủ
           </Link>
         </div>

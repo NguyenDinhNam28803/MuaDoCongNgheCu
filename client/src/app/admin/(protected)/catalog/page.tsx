@@ -99,7 +99,7 @@ export default async function CatalogPage({ searchParams }: PageProps<"/admin/ca
             </ListHead>
             <ul>
               {products.map((p) => (
-                <li key={p.id} className={`relative border-t first:border-t-0 hover:bg-[#f8faf9] ${p.archived ? "text-muted-foreground" : ""}`}>
+                <li key={p.id} className={`relative border-t first:border-t-0 hover:bg-subtle ${p.archived ? "text-muted-foreground" : ""}`}>
                   <div className={`grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 px-4 py-3 md:px-5 ${GRID}`}>
                     <span className="flex min-w-0 items-center gap-3">
                       <span

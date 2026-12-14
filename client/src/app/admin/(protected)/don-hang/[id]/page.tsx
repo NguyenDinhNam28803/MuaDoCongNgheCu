@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Printer } from "lucide-react";
+import { MessageSquare, Printer } from "lucide-react";
+import { CopyLinkButton } from "@/components/shop/copy-link-button";
 import { buttonVariants } from "@/components/ui/button";
 import { requirePermission } from "@/lib/auth/dal";
 import { CONDITION_LABEL } from "@/lib/device-labels";
 import { formatVnd } from "@/lib/money";
+import { siteUrl } from "@/lib/site-url";
 import {
   CHANNEL_LABEL,
   ORDER_STATUS_LABEL,
@@ -25,6 +27,22 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
     <div className="flex justify-between gap-4 py-1.5 text-sm">
       <dt className="text-muted-foreground">{label}</dt>
       <dd className="text-right">{value}</dd>
+    </div>
+  );
+}
+
+/**
+ * Khách mất link đơn (đóng tab, đổi máy) thường gọi hỏi lại: chép link để dán vào Zalo, hoặc mở tin nhắn SMS soạn sẵn.
+ * Link là bí mật của đơn — chỉ gửi đúng SĐT trong đơn.
+ */
+function ResendLink({ code, phone, url }: { code: string; phone: string; url: string }) {
+  const sms = `sms:${phone}?body=${encodeURIComponent(`Đơn ${code}: xem tình trạng đơn tại ${url}`)}`;
+  return (
+    <div className="flex flex-wrap gap-2">
+      <CopyLinkButton label="Chép link đơn để gửi khách" doneLabel="Đã chép link đơn" url={url} />
+      <a href={sms} className={buttonVariants({ variant: "outline", className: "h-11 gap-2 rounded-xl" })}>
+        <MessageSquare className="size-4" aria-hidden /> Nhắn SMS link đơn
+      </a>
     </div>
   );
 }
@@ -92,6 +110,7 @@ export default async function OrderPage({ params }: PageProps<"/admin/don-hang/[
                   <span className="flex flex-col items-end text-right text-sm">
                     <span className="font-mono">{formatVnd(l.unitPrice * BigInt(l.quantity))}</span>
                     {l.cost !== undefined && <span className="text-xs text-muted-foreground">Vốn {formatVnd(l.cost)}</span>}
+                    {l.costPending && <span className="text-xs text-muted-foreground">Chưa có giá vốn</span>}
                     {l.profit !== undefined && (
                       <span className={`text-xs font-semibold ${l.profit < 0n ? "text-destructive" : "text-brand-ink"}`}>Lãi {formatVnd(l.profit)}</span>
                     )}
@@ -106,7 +125,7 @@ export default async function OrderPage({ params }: PageProps<"/admin/don-hang/[
         </ul>
         <dl className="rounded-2xl border bg-card px-3.5 py-2">
           <Row label="Tổng tiền" value={<span className="font-mono text-base font-extrabold">{formatVnd(o.totalAmount)}</span>} />
-          {o.profit !== undefined && <Row label="Lãi gộp (máy)" value={<span className="font-mono">{formatVnd(o.profit)}</span>} />}
+          {o.profit !== undefined && <Row label="Lãi gộp" value={<span className="font-mono">{formatVnd(o.profit)}</span>} />}
           <Row label="Thanh toán" value={`${PAYMENT_METHOD_LABEL[o.paymentMethod]} · ${PAYMENT_STATUS_LABEL[o.paymentStatus]}`} />
           {o.paidAt && <Row label="Nhận tiền lúc" value={formatDateTime(o.paidAt)} />}
           {o.holdUntil && (o.status === "PENDING" || o.status === "CONFIRMED") && <Row label="Giữ máy đến" value={formatDateTime(o.holdUntil)} />}
@@ -128,6 +147,7 @@ export default async function OrderPage({ params }: PageProps<"/admin/don-hang/[
             <Row label="Link khách xem đơn" value={<Link href={`/don/${o.accessToken}`} className="font-semibold underline">Mở</Link>} />
           )}
         </dl>
+        {o.channel === "ONLINE" && <ResendLink code={o.code} phone={o.customerPhone} url={siteUrl(`/don/${o.accessToken}`)} />}
       </section>
 
       <section aria-labelledby="log-h" className="flex flex-col gap-2">

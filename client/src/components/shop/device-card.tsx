@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ViewTransition, type ReactNode } from "react";
+import { ViewTransition, type CSSProperties, type ReactNode } from "react";
 import { FULL_WIDTH, THUMB_WIDTH } from "@/lib/photo-sizes";
 import { formatVnd } from "@/lib/money";
 import type { PublicDeviceCard } from "@/server/shop/queries";
@@ -46,9 +46,9 @@ export function coverImgProps(d: Pick<PublicDeviceCard, "coverPhotoUrl" | "cover
   return { src: d.coverThumbUrl, srcSet: `${d.coverThumbUrl} ${THUMB_WIDTH}w, ${d.coverPhotoUrl} ${FULL_WIDTH}w`, sizes };
 }
 
-export function DeviceCard({ d }: { d: PublicDeviceCard }) {
+export function DeviceCard({ d, i }: { d: PublicDeviceCard; i?: number }) {
   return (
-    <li>
+    <li className={i === undefined ? undefined : "reveal"} style={i === undefined ? undefined : ({ "--i": i } as CSSProperties)}>
       <Link
         href={deviceHref(d)}
         className="group flex h-full flex-col overflow-hidden rounded-2xl border bg-card transition duration-(--dur-base) ease-(--ease-out) hover:-translate-y-0.5 hover:shadow-md focus-visible:ring-3 focus-visible:ring-brand/40 focus-visible:outline-none active:scale-[.98]"
@@ -88,11 +88,20 @@ export function DeviceCard({ d }: { d: PublicDeviceCard }) {
   );
 }
 
-export function DeviceGrid({ items, className = "lg:grid-cols-4" }: { items: PublicDeviceCard[]; className?: string }) {
+/** Lưới thẻ máy dùng chung toàn website. `reveal`: thẻ hiện dần khi cuộn tới (trang chủ, 404) — /may không bật. */
+export function DeviceGrid({
+  items,
+  className = "lg:grid-cols-4",
+  reveal = false,
+}: {
+  items: PublicDeviceCard[];
+  className?: string;
+  reveal?: boolean;
+}) {
   return (
     <ul className={`grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 ${className}`}>
-      {items.map((d) => (
-        <DeviceCard key={d.id} d={d} />
+      {items.map((d, i) => (
+        <DeviceCard key={d.id} d={d} i={reveal ? i : undefined} />
       ))}
     </ul>
   );

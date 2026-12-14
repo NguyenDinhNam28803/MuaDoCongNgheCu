@@ -118,7 +118,7 @@ function FilterPanel({ f, counts }: { f: ShopFilters; counts: Awaited<ReturnType
                 </label>
               ))}
             </div>
-            <Link href="/chinh-sach#hang-may" className="mt-2 inline-flex min-h-8 items-center text-[13px] font-semibold text-brand hover:underline">
+            <Link href="/chinh-sach#hang-may" className="mt-1 inline-flex min-h-11 items-center text-[13px] font-semibold text-brand hover:underline">
               Hạng A, B, C khác nhau thế nào?
             </Link>
           </fieldset>
@@ -143,7 +143,7 @@ function FilterPanel({ f, counts }: { f: ShopFilters; counts: Awaited<ReturnType
                     key={p.label}
                     href={filterHref(f, { min: p.min, max: p.max })}
                     aria-current={active ? "true" : undefined}
-                    className={`inline-flex min-h-9 items-center rounded-full border-[1.5px] px-3 text-[13px] font-semibold ${
+                    className={`inline-flex min-h-11 items-center rounded-full border-[1.5px] px-3.5 text-[13px] font-semibold ${
                       active ? "border-ink bg-ink text-white" : "bg-card hover:border-ink"
                     }`}
                   >
@@ -212,7 +212,7 @@ async function Results({ searchParams }: { searchParams: Promise<Record<string, 
                   key={c.key}
                   href={c.href}
                   aria-label={`Bỏ lọc ${c.label}`}
-                  className="chip-in group inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full bg-brand-soft py-0.5 pr-1 pl-3 text-[13px] font-bold whitespace-nowrap text-brand-ink"
+                  className="chip-in group inline-flex min-h-11 shrink-0 items-center gap-1 rounded-full bg-brand-soft py-0.5 pr-1 pl-3 text-[13px] font-bold whitespace-nowrap text-brand-ink"
                 >
                   {c.label}
                   <span className="inline-flex size-7 items-center justify-center rounded-full group-hover:bg-brand group-hover:text-white">
@@ -221,7 +221,7 @@ async function Results({ searchParams }: { searchParams: Promise<Record<string, 
                 </Link>
               ))}
               {filterCount > 0 && (
-                <Link href={clearFiltersHref(f)} className="inline-flex min-h-9 shrink-0 items-center px-1.5 text-[13px] font-bold text-brand hover:underline">
+                <Link href={clearFiltersHref(f)} className="inline-flex min-h-11 shrink-0 items-center px-1.5 text-[13px] font-bold text-brand hover:underline">
                   Xóa tất cả
                 </Link>
               )}

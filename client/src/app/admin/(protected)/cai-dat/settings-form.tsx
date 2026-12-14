@@ -126,13 +126,13 @@ export function SettingsForm({ info }: { info: ShopInfo }) {
       <div className="sticky bottom-20 z-10 flex flex-col gap-2 rounded-2xl border border-ink bg-ink p-4 text-white shadow-sm md:bottom-4 md:flex-row md:items-center md:justify-between md:px-5">
         <div className="text-sm">
           {state.error ? (
-            <p role="alert" className="font-semibold text-[#ffb4a8]">
+            <p role="alert" className="font-semibold text-on-ink-danger">
               {state.error}
             </p>
           ) : state.ok ? (
             <p className="font-semibold text-brand-bright">Đã lưu — website cập nhật ngay.</p>
           ) : (
-            <p className="text-[#c9d1d9]">Lưu xong, website cập nhật ngay.</p>
+            <p className="text-on-ink-muted">Lưu xong, website cập nhật ngay.</p>
           )}
         </div>
         <Button type="submit" disabled={pending} className="h-11 rounded-xl bg-brand px-5 font-bold text-white hover:bg-brand-ink">

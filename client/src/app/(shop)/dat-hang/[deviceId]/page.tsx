@@ -42,7 +42,7 @@ async function PlaceOrder({ params }: { params: PageProps<"/dat-hang/[deviceId]"
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-5">
-      <Link href={deviceHref(d)} className="text-sm font-semibold text-muted-foreground">
+      <Link href={deviceHref(d)} className="inline-flex min-h-11 items-center self-start text-sm font-semibold text-muted-foreground hover:text-foreground">
         ← Xem lại máy
       </Link>
       <div className="flex flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start lg:gap-10">

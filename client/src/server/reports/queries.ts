@@ -5,13 +5,16 @@
 // - Dòng khách đã trả máy (returnedAt) bị loại khỏi doanh thu/giá vốn — kể cả khi trả ở tháng sau
 //   (số tháng cũ thay đổi lùi; đánh đổi để không phải hạch toán bút toán âm khi chưa có mẫu sổ kế toán).
 // - Giá vốn máy = giá nhập của ĐÚNG vòng đời đã bán (DeviceCycle) + chi phí phát sinh trong vòng đó (DeviceCost).
-// - Phụ kiện chưa có giá vốn theo lô → chỉ báo doanh thu, không tính vào lãi gộp.
+// - Giá vốn phụ kiện = FIFO theo lô nhập (AccessoryLotUse × AccessoryLot.unitCost). Dòng phụ kiện chỉ được tính lãi
+//   khi MỌI cái trong dòng lấy từ lô đã có giá; dòng còn lại (bán từ lô tồn đầu kỳ chưa nhập giá, hoặc bán trước khi
+//   có quản lý lô) xếp vào "doanh thu phụ kiện chưa có giá vốn" — không đoán lãi. Nhập giá lô đầu kỳ sau thì lãi các
+//   tháng đã bán từ lô đó tự cập nhật (giá lô chỉ đặt được một lần).
 import type { DeviceStatus, OrderChannel, PaymentMethod } from "@/generated/prisma/enums";
 import type { Db } from "../db";
 import { assertCan } from "../auth/permissions";
 import type { SessionUser } from "../auth/session";
 import { variantLabel } from "../catalog/products";
-import { IN_STOCK_STATUSES } from "../inventory/queries";
+import { IN_STOCK_STATUSES, staleWhere } from "../inventory/queries";
 import { inventoryAgeDays } from "./profit";
 
 const TZ = "Asia/Ho_Chi_Minh";
@@ -38,7 +41,15 @@ export type MonthSummary = {
   deviceRevenue: bigint;
   accessoryRevenue: bigint;
   deviceCost: bigint;
-  /** Lãi gộp từ máy = doanh thu máy − giá vốn máy */
+  /** Doanh thu phụ kiện của các dòng đã có đủ giá vốn theo lô */
+  accessoryCostedRevenue: bigint;
+  /** Giá vốn FIFO của các dòng phụ kiện trên */
+  accessoryCost: bigint;
+  /** = accessoryCostedRevenue − accessoryCost */
+  accessoryProfit: bigint;
+  /** Doanh thu phụ kiện chưa có giá vốn (không tính vào lãi) */
+  accessoryUncostedRevenue: bigint;
+  /** Lãi gộp = (doanh thu máy − giá vốn máy) + lãi phụ kiện đã có giá vốn */
   grossProfit: bigint;
 };
 
@@ -51,24 +62,45 @@ export async function monthlySummary(db: Db, viewer: SessionUser, opts: { months
   const since = vnMonthRange(`${first.getUTCFullYear()}-${String(first.getUTCMonth() + 1).padStart(2, "0")}`)!.from;
 
   const rows = await db.$queryRaw<
-    { month: string; devices_sold: bigint; device_revenue: bigint | null; accessory_revenue: bigint | null; device_cost: bigint | null }[]
+    {
+      month: string;
+      devices_sold: bigint;
+      device_revenue: bigint | null;
+      accessory_revenue: bigint | null;
+      device_cost: bigint | null;
+      accessory_costed_revenue: bigint | null;
+      accessory_cost: bigint | null;
+    }[]
   >`
     WITH items AS (
       SELECT to_char(o."completedAt" AT TIME ZONE 'UTC' AT TIME ZONE ${TZ}, 'YYYY-MM') AS month,
-             oi."deviceId", oi."cycleId", oi."unitPrice" * oi.quantity AS amount
+             oi.id, oi.quantity, oi."deviceId", oi."cycleId", oi."unitPrice" * oi.quantity AS amount
       FROM "OrderItem" oi
       JOIN "Order" o ON o.id = oi."orderId"
       WHERE o.status = 'COMPLETED' AND oi."returnedAt" IS NULL AND o."completedAt" >= ${since}
     ),
-    extra AS (SELECT "cycleId", SUM(amount) AS amount FROM "DeviceCost" GROUP BY "cycleId")
+    extra AS (SELECT "cycleId", SUM(amount) AS amount FROM "DeviceCost" GROUP BY "cycleId"),
+    -- Mỗi dòng phụ kiện: bao nhiêu cái lấy từ lô đã có giá, và giá vốn của chúng
+    acc AS (
+      SELECT u."orderItemId",
+             SUM(u.quantity) FILTER (WHERE l."unitCost" IS NOT NULL) AS priced_qty,
+             SUM(u.quantity * l."unitCost") AS cost
+      FROM "AccessoryLotUse" u
+      JOIN "AccessoryLot" l ON l.id = u."lotId"
+      WHERE u."orderItemId" IS NOT NULL
+      GROUP BY u."orderItemId"
+    )
     SELECT i.month,
            COUNT(*) FILTER (WHERE i."deviceId" IS NOT NULL) AS devices_sold,
            SUM(i.amount) FILTER (WHERE i."deviceId" IS NOT NULL)::bigint AS device_revenue,
            SUM(i.amount) FILTER (WHERE i."deviceId" IS NULL)::bigint AS accessory_revenue,
-           SUM(c."costPrice" + COALESCE(e.amount, 0)) FILTER (WHERE i."deviceId" IS NOT NULL)::bigint AS device_cost
+           SUM(c."costPrice" + COALESCE(e.amount, 0)) FILTER (WHERE i."deviceId" IS NOT NULL)::bigint AS device_cost,
+           SUM(i.amount) FILTER (WHERE i."deviceId" IS NULL AND a.priced_qty = i.quantity)::bigint AS accessory_costed_revenue,
+           SUM(a.cost) FILTER (WHERE i."deviceId" IS NULL AND a.priced_qty = i.quantity)::bigint AS accessory_cost
     FROM items i
     LEFT JOIN "DeviceCycle" c ON c.id = i."cycleId"
     LEFT JOIN extra e ON e."cycleId" = i."cycleId"
+    LEFT JOIN acc a ON a."orderItemId" = i.id
     GROUP BY i.month
     ORDER BY i.month DESC`;
 
@@ -80,13 +112,21 @@ export async function monthlySummary(db: Db, viewer: SessionUser, opts: { months
     const r = byMonth.get(key);
     const deviceRevenue = r?.device_revenue ?? 0n;
     const deviceCost = r?.device_cost ?? 0n;
+    const accessoryRevenue = r?.accessory_revenue ?? 0n;
+    const accessoryCostedRevenue = r?.accessory_costed_revenue ?? 0n;
+    const accessoryCost = r?.accessory_cost ?? 0n;
+    const accessoryProfit = accessoryCostedRevenue - accessoryCost;
     out.push({
       month: key,
       devicesSold: Number(r?.devices_sold ?? 0n),
       deviceRevenue,
-      accessoryRevenue: r?.accessory_revenue ?? 0n,
+      accessoryRevenue,
       deviceCost,
-      grossProfit: deviceRevenue - deviceCost,
+      accessoryCostedRevenue,
+      accessoryCost,
+      accessoryProfit,
+      accessoryUncostedRevenue: accessoryRevenue - accessoryCostedRevenue,
+      grossProfit: deviceRevenue - deviceCost + accessoryProfit,
     });
   }
   return out;
@@ -169,6 +209,10 @@ export type StockSummary = {
   capital: bigint;
   /** Tổng giá niêm yết của máy đang bán */
   listedValue: bigint;
+  /** Vốn phụ kiện còn trong kho = Σ còn lại × giá lô (lô đã có giá) */
+  accessoryCapital: bigint;
+  /** Số lô tồn đầu kỳ chưa nhập giá vốn (vốn phụ kiện chưa đủ, báo cáo lãi chưa đủ) */
+  unpricedLots: number;
   stale: {
     id: string;
     name: string;
@@ -181,46 +225,64 @@ export type StockSummary = {
   }[];
 };
 
-/** Tiền đang nằm trong kho + máy tồn quá `staleDays` ngày (tính từ lúc nhập vòng hiện tại). */
+/**
+ * Tiền đang nằm trong kho + máy tồn quá `staleDays` ngày (tính từ lúc nhập vòng hiện tại).
+ * Tổng (số máy, vốn, giá niêm yết) tính bằng một truy vấn SQL tổng hợp — không tải cả kho vào bộ nhớ; chỉ danh sách
+ * máy tồn lâu được tải từng dòng, lọc bằng đúng `staleWhere` mà Tổng quan dùng để đếm (`countStale`), nên hai nơi luôn khớp.
+ * Mỗi máy có tối đa một vòng đang mở (partial unique `DeviceCycle_one_open_per_device`) nên JOIN không nhân đôi dòng.
+ */
 export async function stockSummary(db: Db, viewer: SessionUser, staleDays: number, now: Date = new Date()): Promise<StockSummary> {
   assertCan(viewer.role, "report.viewProfit");
-  const devices = await db.device.findMany({
-    where: { status: { in: IN_STOCK_STATUSES } },
-    select: {
-      id: true,
-      imei: true,
-      serial: true,
-      status: true,
-      listPrice: true,
-      createdAt: true,
-      variant: { select: { storage: true, ram: true, color: true, product: { select: { name: true } } } },
-      cycles: { where: { endedAt: null }, take: 1, select: { costPrice: true, startedAt: true, costs: { select: { amount: true } } } },
-    },
+  const statuses: string[] = IN_STOCK_STATUSES;
+  const [totalsRows, staleDevices, accRows] = await Promise.all([
+    db.$queryRaw<{ devices: bigint; capital: bigint; listed_value: bigint }[]>`
+      SELECT COUNT(*)::bigint AS devices,
+             COALESCE(SUM(c."costPrice" + COALESCE(e.amount, 0)), 0)::bigint AS capital,
+             COALESCE(SUM(d."listPrice") FILTER (WHERE d.status IN ('LISTED', 'RESERVED')), 0)::bigint AS listed_value
+      FROM "Device" d
+      LEFT JOIN "DeviceCycle" c ON c."deviceId" = d.id AND c."endedAt" IS NULL
+      LEFT JOIN (SELECT "cycleId", SUM(amount) AS amount FROM "DeviceCost" GROUP BY "cycleId") e ON e."cycleId" = c.id
+      WHERE d.status::text = ANY(${statuses}::text[])`,
+    db.device.findMany({
+      where: staleWhere(staleDays, now),
+      select: {
+        id: true,
+        imei: true,
+        serial: true,
+        status: true,
+        listPrice: true,
+        variant: { select: { storage: true, ram: true, color: true, product: { select: { name: true } } } },
+        cycles: { where: { endedAt: null }, take: 1, select: { costPrice: true, startedAt: true, costs: { select: { amount: true } } } },
+      },
+    }),
+    db.$queryRaw<{ capital: bigint; unpriced: bigint }[]>`
+      SELECT COALESCE(SUM("remainingQty" * "unitCost"), 0)::bigint AS capital,
+             COUNT(*) FILTER (WHERE "unitCost" IS NULL)::bigint AS unpriced
+      FROM "AccessoryLot"`,
+  ]);
+  const totals = totalsRows[0];
+  const stale: StockSummary["stale"] = staleDevices.map((d) => {
+    const c = d.cycles[0]; // staleWhere bảo đảm có vòng đang mở
+    return {
+      id: d.id,
+      name: `${d.variant.product.name} ${variantLabel(d.variant)}`,
+      imei: d.imei,
+      serial: d.serial,
+      status: d.status,
+      ageDays: inventoryAgeDays(c.startedAt, now),
+      listPrice: d.listPrice,
+      cost: c.costPrice + c.costs.reduce((s, x) => s + x.amount, 0n),
+    };
   });
-  let capital = 0n;
-  let listedValue = 0n;
-  const stale: StockSummary["stale"] = [];
-  for (const d of devices) {
-    const c = d.cycles[0];
-    const cost = (c?.costPrice ?? 0n) + (c?.costs ?? []).reduce((s, x) => s + x.amount, 0n);
-    capital += cost;
-    if ((d.status === "LISTED" || d.status === "RESERVED") && d.listPrice) listedValue += d.listPrice;
-    const ageDays = inventoryAgeDays(c?.startedAt ?? d.createdAt, now);
-    if (ageDays > staleDays) {
-      stale.push({
-        id: d.id,
-        name: `${d.variant.product.name} ${variantLabel(d.variant)}`,
-        imei: d.imei,
-        serial: d.serial,
-        status: d.status,
-        ageDays,
-        listPrice: d.listPrice,
-        cost,
-      });
-    }
-  }
   stale.sort((a, b) => b.ageDays - a.ageDays || (a.id < b.id ? -1 : 1));
-  return { devices: devices.length, capital, listedValue, stale };
+  return {
+    devices: Number(totals.devices),
+    capital: totals.capital,
+    listedValue: totals.listed_value,
+    accessoryCapital: accRows[0].capital,
+    unpricedLots: Number(accRows[0].unpriced),
+    stale,
+  };
 }
 
 export type LedgerRow = {

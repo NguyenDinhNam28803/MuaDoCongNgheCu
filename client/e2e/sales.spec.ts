@@ -17,7 +17,15 @@ test.beforeEach(async ({ page }) => {
       name: "Củ sạc 20W",
       brand: "OEM",
       category: "ACCESSORY",
-      variants: { create: { sku: "SAC20", isSerialized: false, newPrice: 250_000n, stockQty: 5 } },
+      variants: {
+        create: {
+          sku: "SAC20",
+          isSerialized: false,
+          newPrice: 250_000n,
+          stockQty: 5,
+          lots: { create: { receivedQty: 5, remainingQty: 5, unitCost: 100_000n } },
+        },
+      },
     },
   });
   const d = await testDb.device.create({
@@ -67,6 +75,10 @@ test("bán tại quầy: quét IMEI + phụ kiện → đơn hoàn tất, máy b
   await expect(page).toHaveURL(/\/admin\/don-hang\/[a-z0-9]+$/, { timeout: 30_000 });
   await expect(page.getByTestId("order-status")).toHaveText("Hoàn tất");
   expect((await testDb.productVariant.findFirstOrThrow({ where: { sku: "SAC20" } })).stockQty).toBe(3);
+  // Phụ kiện lấy từ lô (FIFO): lô còn 3, có lượt dùng 2 cái gắn dòng đơn → báo cáo tính được giá vốn.
+  const lot = await testDb.accessoryLot.findFirstOrThrow({ where: { variant: { sku: "SAC20" } }, include: { uses: true } });
+  expect(lot.remainingQty).toBe(3);
+  expect(lot.uses.map((u) => u.quantity)).toEqual([2]);
 
   // Máy đã bán không còn trên website.
   const orderUrl = page.url();

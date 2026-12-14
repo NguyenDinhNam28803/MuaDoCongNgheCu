@@ -118,7 +118,7 @@ export function ListHead({ grid, children }: { grid: string; children: ReactNode
   return (
     <div
       aria-hidden
-      className={`hidden gap-4 border-b bg-[#f8f9fb] px-5 py-2.5 text-xs font-bold tracking-wide text-muted-foreground uppercase md:grid ${grid}`}
+      className={`hidden gap-4 border-b bg-subtle px-5 py-2.5 text-xs font-bold tracking-wide text-muted-foreground uppercase md:grid ${grid}`}
     >
       {children}
     </div>
@@ -181,7 +181,7 @@ export function StatTile({
   return (
     <Link
       href={href}
-      className={`flex flex-col gap-1.5 rounded-2xl border p-4 hover:border-ink md:px-5 ${warn ? "border-[#e9c9a3] bg-[#fffaf3]" : "bg-card"}`}
+      className={`flex flex-col gap-1.5 rounded-2xl border p-4 hover:border-ink md:px-5 ${warn ? "border-warn-line bg-warn-wash" : "bg-card"}`}
     >
       <span className="flex items-center justify-between gap-2">
         <span

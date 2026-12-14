@@ -24,7 +24,7 @@ test.beforeEach(async () => {
       soldAt: new Date(),
     },
   });
-  await testDb.order.create({
+  const counter = await testDb.order.create({
     data: {
       code: "DH26120007",
       accessToken: "tok-quay",
@@ -38,6 +38,9 @@ test.beforeEach(async () => {
       completedAt: new Date(),
       items: { create: { deviceId: sold.id, unitPrice: 9_000_000n } },
     },
+  });
+  await testDb.warranty.create({
+    data: { deviceId: sold.id, orderId: counter.id, customerPhone: "0987654321", startsAt: new Date(), endsAt: new Date(Date.now() + 90 * 24 * HOUR) },
   });
   // Một đơn website còn hạn giữ, một đơn đã quá hạn (cron chưa chạy).
   const online = (code: string, holdUntil: Date) =>
@@ -76,8 +79,15 @@ test("điện thoại: nút tìm ở header → tìm máy đã bán theo IMEI, m
   await search("DH26120007");
   await expect(page.getByRole("list", { name: "Đơn tìm thấy" })).toContainText("Trần Thị Bình");
 
-  await search("0987654321");
+  await search("0987 654 321");
   await expect(page.getByRole("list", { name: "Đơn tìm thấy" })).toContainText("DH26120007");
+  // Gõ SĐT → tra luôn bảo hành.
+  const warranty = page.getByRole("list", { name: "Bảo hành tìm thấy" });
+  await expect(warranty).toContainText("iPhone 13");
+  await expect(warranty).toContainText("Còn bảo hành");
+
+  await search("DH26120007");
+  await expect(page.getByRole("list", { name: "Bảo hành tìm thấy" })).toHaveCount(0);
 });
 
 test("nhân viên tìm được máy nhưng không thấy giá vốn", async ({ page }) => {
